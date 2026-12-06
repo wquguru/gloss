@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import {
+  GROK_HOME,
+  conversationIdFrom,
+  isActive,
+  isGrokHome,
+  planNavigation,
+  recordConversation,
+  sameDestination,
+} from "../../src/lib/session.js";
+
+const HOUR = 3600 * 1000;
+const conv = "https://x.com/i/grok/c/28d53384-8ce2-47e7-ae78-0d61030a171a";
+
+describe("conversationIdFrom", () => {
+  it("reads path and query forms", () => {
+    expect(conversationIdFrom(conv)).toBe("28d53384-8ce2-47e7-ae78-0d61030a171a");
+    expect(conversationIdFrom("https://x.com/i/grok?conversation=123")).toBe("123");
+  });
+  it("ignores other urls", () => {
+    expect(conversationIdFrom(GROK_HOME)).toBeNull();
+    expect(conversationIdFrom("https://x.com/home?conversation=1")).toBeNull();
+    expect(conversationIdFrom("https://grok.com/c/abc")).toBeNull();
+    expect(conversationIdFrom("not a url")).toBeNull();
+  });
+});
+
+describe("isGrokHome", () => {
+  it("matches only the empty grok page", () => {
+    expect(isGrokHome(GROK_HOME)).toBe(true);
+    expect(isGrokHome(`${GROK_HOME}/`)).toBe(true);
+    expect(isGrokHome(conv)).toBe(false);
+    expect(isGrokHome("https://x.com/home")).toBe(false);
+    expect(isGrokHome("::")).toBe(false);
+  });
+});
+
+describe("planNavigation", () => {
+  const session = { conversationUrl: conv, startedAt: 0 };
+  it("reuses an active session", () => {
+    expect(isActive(session, 11 * HOUR, 12)).toBe(true);
+    expect(planNavigation(session, 11 * HOUR, 12)).toEqual({ targetUrl: conv, fresh: false, session });
+  });
+  it("rotates an expired session", () => {
+    expect(planNavigation(session, 12 * HOUR, 12)).toEqual({ targetUrl: GROK_HOME, fresh: true, session: null });
+  });
+  it("starts fresh without a session and does not flag rotation", () => {
+    expect(planNavigation(null, 0, 12)).toEqual({ targetUrl: GROK_HOME, fresh: false, session: null });
+  });
+});
+
+describe("sameDestination", () => {
+  it("compares conversation ids", () => {
+    expect(sameDestination(`${conv}?foo=1`, conv)).toBe(true);
+    expect(sameDestination("https://x.com/i/grok/c/other", conv)).toBe(false);
+  });
+  it("treats grok home as matching only the empty page", () => {
+    expect(sameDestination(GROK_HOME, GROK_HOME)).toBe(true);
+    expect(sameDestination(conv, GROK_HOME)).toBe(false);
+    expect(sameDestination(undefined, GROK_HOME)).toBe(false);
+  });
+});
+
+describe("recordConversation", () => {
+  it("starts the clock when the first conversation appears", () => {
+    expect(recordConversation(null, conv, 5)).toEqual({ conversationUrl: conv, startedAt: 5 });
+  });
+  it("keeps the same session object for the same conversation", () => {
+    const session = { conversationUrl: conv, startedAt: 1 };
+    expect(recordConversation(session, `${conv}?x=1`, 9)).toBe(session);
+  });
+  it("adopts a different conversation and ignores non conversation urls", () => {
+    const session = { conversationUrl: conv, startedAt: 1 };
+    expect(recordConversation(session, "https://x.com/i/grok/c/new", 9)).toEqual({
+      conversationUrl: "https://x.com/i/grok/c/new",
+      startedAt: 9,
+    });
+    expect(recordConversation(session, GROK_HOME, 9)).toBe(session);
+  });
+});

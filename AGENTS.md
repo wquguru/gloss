@@ -1,0 +1,62 @@
+# AGENTS.md
+
+XReader is a Chrome MV3 extension. It adds a button next to each post on x.com. Clicking it opens (or reuses) a popup window docked to the right of the browser with `https://x.com/i/grok`, and fills `理解<post url>` into the Grok composer. The user presses Enter. A Grok conversation is reused until it is older than `rotateHours` (default 12), then the next click starts a new one.
+
+## Compliance boundaries (do not cross)
+
+These exist because X's Terms of Service (section 4) forbid circumventing technical limitations and its automation rules forbid scripting the website.
+
+- Never embed x.com in an iframe and never strip `X-Frame-Options` / CSP headers (no `declarativeNetRequest` header rules).
+- Never submit to Grok automatically. The extension only fills the composer; sending is always a human action.
+- No scheduled, batched or background requests to x.com, no scraping, no posting, liking or following.
+- Grok runs in a normal top-level popup window so first-party cookies and storage work unchanged.
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `src/lib/tweet.js` | Parse status URLs, build prompts, find and decorate post articles |
+| `src/lib/session.js` | Conversation URL parsing, rotation planning, destination matching |
+| `src/lib/controller.js` | Background logic with injected `storage` / `tabs` / `windows`; fully unit tested |
+| `src/lib/composer.js` | Locate and fill the Grok textarea (React-safe native setter) |
+| `src/lib/settings.js`, `src/lib/layout.js` | Settings normalization, popup bounds |
+| `src/background.js` | Wires the controller to `chrome.*` events only |
+| `src/content/x.js` | Content script for x.com timelines (excluded on `/i/grok*`) |
+| `src/content/grok.js` | Content script for the Grok page: takes pending prompt, reports conversation URL |
+| `src/options.js`, `src/static/` | Options page, manifest, CSS |
+| `scripts/build.js` | esbuild bundle into `dist/` (load this folder unpacked) |
+| `scripts/e2e.js` | Real Chromium + extension against a local HTTPS server mapped to x.com |
+| `scripts/check-comments.js` | Comment ban for HTML, CSS and hook files |
+
+Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. Entry files in `src/background.js` and `src/content/` should stay thin glue.
+
+## Message protocol
+
+| type | from | effect |
+| --- | --- | --- |
+| `xreader:ask` `{url}` | x.js | plan session, store `pending`, open / navigate / notify the Grok tab |
+| `xreader:take` | grok.js | returns and clears `pending` (only for the tracked Grok tab, TTL 2 min) |
+| `xreader:pending` | background → grok.js | prompt is ready, call `take` |
+| `xreader:conversation` `{url}` | grok.js | records the conversation URL and starts its clock |
+| `xreader:new-session` | options | clears the session and sends the Grok tab home |
+| `xreader:status` | options | returns `{session, settings}` |
+
+Storage (`chrome.storage.local`): `settings`, `session {conversationUrl, startedAt}`, `grok {tabId, windowId}`, `pending {text, fresh, rotateHours, createdAt}`.
+
+## Commands
+
+```sh
+npm install          # also sets core.hooksPath=.githooks
+npm run lint         # eslint (incl. local/no-comments) + scripts/check-comments.js
+npm test             # vitest unit tests (jsdom)
+npm run e2e          # build + real Chromium end-to-end test
+npm run build        # outputs dist/
+```
+
+## Rules
+
+- No comments anywhere in code: JS, CSS, HTML, shell hooks. `eslint` rule `local/no-comments` and `scripts/check-comments.js` enforce it; inline eslint directives are disabled too. Express intent through names and tests.
+- The pre-commit hook (`.githooks/pre-commit`) runs `npm run lint` and `npm test`; do not bypass it with `--no-verify`.
+- Run `npm run e2e` after changing content scripts, the manifest, or the controller.
+- Every bug fix gets a unit test that fails without it.
+- X DOM selectors (`article[data-testid="tweet"]`, `[role="group"]`, `main textarea`) are the most fragile part; when X changes markup, update `src/lib/tweet.js` / `src/lib/composer.js` and their tests together.

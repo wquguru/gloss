@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>XReader 设置</title>
+    <style>
+      body { font: 14px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+      label { display: block; margin: 12px 0 4px; font-weight: 600; }
+      input { width: 100%; box-sizing: border-box; padding: 6px 8px; }
+      .hint { color: #666; font-size: 12px; }
+      .actions { margin-top: 20px; display: flex; gap: 8px; align-items: center; }
+    </style>
+  </head>
+  <body>
+    <h1>XReader 设置</h1>
+    <form id="settings">
+      <label for="template">提问模板</label>
+      <input id="template" name="template" />
+      <div class="hint">{url} 会被替换为推文链接；不写 {url} 时链接接在末尾。</div>
+      <label for="buttonLabel">按钮文字</label>
+      <input id="buttonLabel" name="buttonLabel" />
+      <label for="rotateHours">会话轮换间隔（小时）</label>
+      <input id="rotateHours" name="rotateHours" type="number" min="1" max="168" />
+      <label for="windowWidth">Grok 窗口宽度（像素）</label>
+      <input id="windowWidth" name="windowWidth" type="number" min="360" max="1200" />
+      <div class="actions">
+        <button type="submit">保存</button>
+        <button type="button" id="reset">立即开启新会话</button>
+        <span id="status"></span>
+      </div>
+    </form>
+    <p id="session" class="hint"></p>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,118 @@
+import { chromium } from "playwright";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:https";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const dist = join(root, "dist");
+const fixtures = join(root, "tests/e2e/fixtures");
+const timeline = await readFile(join(fixtures, "timeline.html"), "utf8");
+const grok = await readFile(join(fixtures, "grok.html"), "utf8");
+const profile = await mkdtemp(join(tmpdir(), "xreader-e2e-"));
+const keyFile = join(profile, "key.pem");
+const certFile = join(profile, "cert.pem");
+execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=x.com"], { stdio: "ignore" });
+
+const server = createServer({ key: await readFile(keyFile), cert: await readFile(certFile) }, (req, res) => {
+  const { pathname } = new URL(req.url, "https://x.com");
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(pathname.startsWith("/i/grok") ? grok : timeline);
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const { port } = server.address();
+
+const context = await chromium.launchPersistentContext(profile, {
+  channel: "chromium",
+  headless: true,
+  ignoreHTTPSErrors: true,
+  args: [
+    `--disable-extensions-except=${dist}`,
+    `--load-extension=${dist}`,
+    `--host-resolver-rules=MAP x.com 127.0.0.1:${port}`,
+    "--ignore-certificate-errors",
+    "--no-proxy-server",
+  ],
+});
+
+const step = (name) => console.log(`ok - ${name}`);
+
+try {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const storage = (fn, arg) => worker.evaluate(fn, arg);
+
+  const feed = await context.newPage();
+  await feed.goto("https://x.com/home");
+  await feed.waitForSelector(".xreader-ask");
+  assert.equal(await feed.locator(".xreader-ask").count(), 2);
+  step("buttons injected next to each post");
+
+  const popupPromise = context.waitForEvent("page");
+  await feed.locator(".xreader-ask").first().click();
+  const popup = await popupPromise;
+  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(new URL(popup.url()).pathname, "/i/grok");
+  assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  assert.equal(await popup.evaluate(() => window.__submitted), 0);
+  step("first click opens grok popup and fills prompt without sending");
+
+  await popup.evaluate(() => history.pushState({}, "", "/i/grok/c/conv-1"));
+  await popup.waitForTimeout(1500);
+  const { session } = await storage(() => chrome.storage.local.get("session"));
+  assert.equal(session.conversationUrl, "https://x.com/i/grok/c/conv-1");
+  step("conversation url recorded as current session");
+
+  const pagesBefore = context.pages().length;
+  await feed.locator(".xreader-ask").nth(1).click();
+  await popup.waitForFunction(() => document.querySelector("textarea").value.includes("bob"));
+  assert.equal(context.pages().length, pagesBefore);
+  assert.equal(new URL(popup.url()).pathname, "/i/grok/c/conv-1");
+  assert.equal(
+    await popup.inputValue("textarea"),
+    "理解https://x.com/alice/status/111\n理解https://x.com/bob/status/222",
+  );
+  step("second click reuses the same window and conversation");
+
+  await storage(() =>
+    chrome.storage.local.get("session").then(({ session: s }) => chrome.storage.local.set({ session: { ...s, startedAt: 0 } })),
+  );
+  const navigated = popup.waitForURL((url) => url.pathname === "/i/grok");
+  await feed.locator(".xreader-ask").first().click();
+  await navigated;
+  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  await popup.waitForSelector(".xreader-toast");
+  assert.match(await popup.textContent(".xreader-toast"), /12 小时/);
+  step("expired session rotates to a new grok conversation with a notice");
+
+  await storage(() => chrome.storage.local.set({ settings: { template: "解释：{url}", buttonLabel: "问Grok" } }));
+  await feed.waitForFunction(() => document.querySelector(".xreader-ask")?.textContent === "问Grok");
+  step("settings change relabels existing buttons live");
+
+  await feed.reload();
+  await feed.waitForSelector(".xreader-ask");
+  assert.equal(await feed.locator(".xreader-ask").first().textContent(), "问Grok");
+  step("custom label applied after reload");
+
+  await feed.locator(".xreader-ask").nth(1).click();
+  await popup.waitForFunction(() => document.querySelector("textarea").value.includes("解释："));
+  assert.match(await popup.inputValue("textarea"), /解释：https:\/\/x\.com\/bob\/status\/222$/);
+  step("custom prompt template used");
+
+  await popup.close();
+  const reopened = context.waitForEvent("page");
+  await feed.locator(".xreader-ask").first().click();
+  const popup2 = await reopened;
+  await popup2.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(await popup2.inputValue("textarea"), "解释：https://x.com/alice/status/111");
+  step("closed grok window is recreated on next click");
+
+  console.log("e2e passed");
+} finally {
+  await context.close();
+  server.close();
+  await rm(profile, { recursive: true, force: true });
+}

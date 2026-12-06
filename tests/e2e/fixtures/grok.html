@@ -1,0 +1,12 @@
+<!doctype html>
+<html>
+  <body>
+    <main>
+      <form id="composer"><textarea placeholder="Ask anything"></textarea></form>
+    </main>
+    <script>
+      window.__submitted = 0;
+      document.getElementById("composer").addEventListener("submit", function (e) { e.preventDefault(); window.__submitted += 1; });
+    </script>
+  </body>
+</html>

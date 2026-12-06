@@ -1,0 +1,50 @@
+export const GROK_HOME = "https://x.com/i/grok";
+const HOUR = 3600 * 1000;
+
+export function conversationIdFrom(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== "x.com") return null;
+  const match = url.pathname.match(/^\/i\/grok\/c\/([\w-]+)/);
+  if (match) return match[1];
+  if (url.pathname.startsWith("/i/grok")) return url.searchParams.get("conversation");
+  return null;
+}
+
+export function isGrokHome(href) {
+  try {
+    const url = new URL(href);
+    return url.hostname === "x.com" && /^\/i\/grok\/?$/.test(url.pathname) && !conversationIdFrom(href);
+  } catch {
+    return false;
+  }
+}
+
+export function isActive(session, now, hours) {
+  return Boolean(session?.conversationUrl) && now - session.startedAt < hours * HOUR;
+}
+
+export function planNavigation(session, now, hours) {
+  if (isActive(session, now, hours)) {
+    return { targetUrl: session.conversationUrl, fresh: false, session };
+  }
+  return { targetUrl: GROK_HOME, fresh: Boolean(session?.conversationUrl), session: null };
+}
+
+export function sameDestination(tabUrl, targetUrl) {
+  if (!tabUrl) return false;
+  const targetId = conversationIdFrom(targetUrl);
+  if (targetId) return conversationIdFrom(tabUrl) === targetId;
+  return isGrokHome(tabUrl);
+}
+
+export function recordConversation(session, href, now) {
+  const id = conversationIdFrom(href);
+  if (!id) return session;
+  if (session?.conversationUrl && conversationIdFrom(session.conversationUrl) === id) return session;
+  return { conversationUrl: href, startedAt: now };
+}
