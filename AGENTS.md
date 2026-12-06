@@ -32,7 +32,8 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 | `src/static/manifest.json`, `src/static/_locales/`, `src/static/xreader.css` | Manifest, localized name/description, content-script CSS |
 | `scripts/build.js` | esbuild bundle into `dist/` (load this folder unpacked) |
 | `scripts/e2e.js` | Real Chromium + extension against a local HTTPS server mapped to x.com |
-| `scripts/check-comments.js` | Comment ban for HTML, CSS and hook files |
+| `scripts/check-comments.js` | Comment ban for HTML, SVG, CSS and hook files |
+| `src/static/icons/` | Logo (X6: black tile, white 「」 brackets around a solid lightbulb). `icon.svg` is the master, `icon-16.svg` a pixel-tuned 16px variant; `npm run icons` renders `icon-{16,32,48,128}.png` |
 
 Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. Entry files in `src/background.js` and `src/content/` should stay thin glue.
 

@@ -31,6 +31,6 @@ export default [
   },
   { files: ["src/**/*.js"], languageOptions: { globals: { ...globals.browser, ...globals.webextensions } } },
   { files: ["scripts/**/*.js", "eslint.config.js", "vitest.config.js"], languageOptions: { globals: globals.node } },
-  { files: ["scripts/e2e.js"], languageOptions: { globals: { ...globals.node, ...globals.browser, ...globals.webextensions } } },
+  { files: ["scripts/e2e.js", "scripts/icons.js"], languageOptions: { globals: { ...globals.node, ...globals.browser, ...globals.webextensions } } },
   { files: ["tests/**/*.js"], languageOptions: { globals: { ...globals.node, ...globals.browser } } },
 ];

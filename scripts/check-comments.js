@@ -6,7 +6,7 @@ const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclud
   .filter(Boolean);
 
 const checks = [
-  { test: (f) => f.endsWith(".html"), pattern: /<!--/ },
+  { test: (f) => f.endsWith(".html") || f.endsWith(".svg"), pattern: /<!--/ },
   { test: (f) => f.endsWith(".css") || f.endsWith(".html"), pattern: /\/\*/ },
   {
     test: (f) => f.startsWith(".githooks/") || f.endsWith(".sh"),

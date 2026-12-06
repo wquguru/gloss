@@ -79,17 +79,9 @@ body {
 .logo {
   width: 40px;
   height: 40px;
-  border-radius: 9999px;
-  display: grid;
-  place-items: center;
-  color: var(--primary-fg);
-  background: var(--primary-bg);
-}
-
-.logo svg {
-  width: 22px;
-  height: 22px;
-  stroke-width: 1.75;
+  border-radius: 7px;
+  display: block;
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 h1 {

@@ -1,6 +1,6 @@
 {
   "name": "gloss",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Gloss (注疏): ask Grok about any post on x.com, side by side",
@@ -10,7 +10,8 @@
     "test": "vitest run",
     "e2e": "npm run build && node scripts/e2e.js",
     "check": "npm run lint && npm test",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "git config core.hooksPath .githooks",
+    "icons": "node scripts/icons.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
