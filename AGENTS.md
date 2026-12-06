@@ -1,6 +1,6 @@
 # AGENTS.md
 
-XReader is a Chrome MV3 extension. It adds a button next to each post on x.com. Clicking it opens (or reuses) a popup window docked to the right of the browser with `https://x.com/i/grok`, and fills `理解<post url>` into the Grok composer. The user presses Enter. A Grok conversation is reused until it is older than `rotateHours` (default 12), then the next click starts a new one.
+XReader is a Chrome MV3 extension. It adds a button next to each post on x.com. Clicking it shows `https://x.com/i/grok` beside the feed and fills `理解<post url>` into the Grok composer. Default display is Chrome native split view (`chrome.tabs.createSplit([feedTab, grokTab])`, available in Chrome 158+); if the API is missing, the feed tab is already split with another tab, or `createSplit` throws, it falls back to a popup window docked to the right. `settings.displayMode` (`split` | `popup`) chooses. The user presses Enter. A Grok conversation is reused until it is older than `rotateHours` (default 12), then the next click starts a new one.
 
 ## Compliance boundaries (do not cross)
 
@@ -9,7 +9,7 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 - Never embed x.com in an iframe and never strip `X-Frame-Options` / CSP headers (no `declarativeNetRequest` header rules).
 - Never submit to Grok automatically. The extension only fills the composer; sending is always a human action.
 - No scheduled, batched or background requests to x.com, no scraping, no posting, liking or following.
-- Grok runs in a normal top-level popup window so first-party cookies and storage work unchanged.
+- Grok runs in a normal top-level tab (split view) or popup window so first-party cookies and storage work unchanged.
 
 ## Layout
 
@@ -17,7 +17,7 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 | --- | --- |
 | `src/lib/tweet.js` | Parse status URLs, build prompts, find and decorate post articles |
 | `src/lib/session.js` | Conversation URL parsing, rotation planning, destination matching |
-| `src/lib/controller.js` | Background logic with injected `storage` / `tabs` / `windows`; fully unit tested |
+| `src/lib/controller.js` | Background logic with injected `storage` / `tabs` / `windows`; split view with popup fallback; fully unit tested |
 | `src/lib/composer.js` | Locate and fill the Grok textarea (React-safe native setter) |
 | `src/lib/settings.js`, `src/lib/layout.js` | Settings normalization, popup bounds |
 | `src/background.js` | Wires the controller to `chrome.*` events only |
@@ -34,7 +34,7 @@ Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. E
 
 | type | from | effect |
 | --- | --- | --- |
-| `xreader:ask` `{url}` | x.js | plan session, store `pending`, open / navigate / notify the Grok tab |
+| `xreader:ask` `{url}` | x.js | plan session, store `pending`, split / open / navigate / notify the Grok tab |
 | `xreader:take` | grok.js | returns and clears `pending` (only for the tracked Grok tab, TTL 2 min) |
 | `xreader:pending` | background → grok.js | prompt is ready, call `take` |
 | `xreader:conversation` `{url}` | grok.js | records the conversation URL and starts its clock |
@@ -59,4 +59,5 @@ npm run build        # outputs dist/
 - The pre-commit hook (`.githooks/pre-commit`) runs `npm run lint` and `npm test`; do not bypass it with `--no-verify`.
 - Run `npm run e2e` after changing content scripts, the manifest, or the controller.
 - Every bug fix gets a unit test that fails without it.
+- Split view rules: the Grok tab is reused only while it shares `splitViewId` with the sender tab; otherwise a new Grok tab is split next to the sender and the old one is closed. The session URL keeps the conversation across moves.
 - X DOM selectors (`article[data-testid="tweet"]`, `[role="group"]`, `main textarea`) are the most fragile part; when X changes markup, update `src/lib/tweet.js` / `src/lib/composer.js` and their tests together.

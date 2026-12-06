@@ -4,6 +4,7 @@ import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
 
 export const PENDING_TTL_MS = 2 * 60 * 1000;
+const SPLIT_NONE = -1;
 
 export function createController({ storage, tabs, windows, now = () => Date.now() }) {
   async function loadSettings() {
@@ -22,16 +23,52 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     }
   }
 
-  async function show(targetUrl, senderWindowId, settings, notify) {
+  async function notify(tabId) {
+    await tabs.sendMessage(tabId, { type: "xreader:pending" }).catch(() => {});
+  }
+
+  async function deliver(tab, targetUrl, withPrompt) {
+    if (!sameDestination(tab.url, targetUrl)) {
+      await tabs.update(tab.id, { url: targetUrl, active: true });
+      return;
+    }
+    await tabs.update(tab.id, { active: true });
+    if (withPrompt) await notify(tab.id);
+  }
+
+  function inSplit(tab) {
+    return tab?.splitViewId != null && tab.splitViewId !== SPLIT_NONE;
+  }
+
+  async function showSplit(targetUrl, senderTab, withPrompt) {
+    const sender = await tabs.get(senderTab.id);
+    const existing = await grokTab();
+    if (existing && inSplit(existing) && existing.splitViewId === sender.splitViewId) {
+      await deliver(existing, targetUrl, withPrompt);
+      return { tabId: existing.id, reused: true, mode: "split" };
+    }
+    if (inSplit(sender)) return null;
+    const created = await tabs.create({ url: targetUrl, windowId: sender.windowId, index: sender.index + 1, active: false });
+    await storage.set({ grok: { tabId: created.id, windowId: sender.windowId } });
+    try {
+      await tabs.createSplit([sender.id, created.id]);
+    } catch (error) {
+      await tabs.remove(created.id).catch(() => {});
+      await storage.set({ grok: existing ? { tabId: existing.id, windowId: existing.windowId } : null });
+      throw error;
+    }
+    if (existing) await tabs.remove(existing.id).catch(() => {});
+    await tabs.update(created.id, { active: true });
+    if (withPrompt) await notify(created.id);
+    return { tabId: created.id, reused: false, mode: "split" };
+  }
+
+  async function showPopup(targetUrl, senderWindowId, settings, withPrompt) {
     const tab = await grokTab();
     if (tab) {
-      if (!sameDestination(tab.url, targetUrl)) {
-        await tabs.update(tab.id, { url: targetUrl, active: true });
-      } else if (notify) {
-        await tabs.sendMessage(tab.id, { type: "xreader:pending" }).catch(() => {});
-      }
+      await deliver(tab, targetUrl, withPrompt);
       await windows.update(tab.windowId, { focused: true });
-      return { tabId: tab.id, reused: true };
+      return { tabId: tab.id, reused: true, mode: "popup" };
     }
     let base = null;
     if (senderWindowId != null) base = await windows.get(senderWindowId).catch(() => null);
@@ -45,10 +82,20 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     }
     const tabId = created.tabs[0].id;
     await storage.set({ grok: { tabId, windowId: created.id } });
-    return { tabId, reused: false };
+    if (withPrompt) await notify(tabId);
+    return { tabId, reused: false, mode: "popup" };
   }
 
-  async function ask(statusUrl, senderWindowId) {
+  async function show(targetUrl, senderTab, settings, withPrompt) {
+    const canSplit = settings.displayMode === "split" && typeof tabs.createSplit === "function" && senderTab?.id != null;
+    if (canSplit) {
+      const shown = await showSplit(targetUrl, senderTab, withPrompt).catch(() => null);
+      if (shown) return shown;
+    }
+    return showPopup(targetUrl, senderTab?.windowId, settings, withPrompt);
+  }
+
+  async function ask(statusUrl, senderTab) {
     const settings = await loadSettings();
     const { session } = await storage.get("session");
     const plan = planNavigation(session, now(), settings.rotateHours);
@@ -57,15 +104,15 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
       session: plan.session,
       pending: { text, fresh: plan.fresh, rotateHours: settings.rotateHours, createdAt: now() },
     });
-    const result = await show(plan.targetUrl, senderWindowId, settings, true);
+    const result = await show(plan.targetUrl, senderTab, settings, true);
     return { ...result, targetUrl: plan.targetUrl, fresh: plan.fresh, text };
   }
 
-  async function open(senderWindowId) {
+  async function open(senderTab) {
     const settings = await loadSettings();
     const { session } = await storage.get("session");
     const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
-    return show(target, senderWindowId, settings, false);
+    return show(target, senderTab, settings, false);
   }
 
   async function takePending(senderTabId) {
@@ -98,7 +145,7 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
   async function handleMessage(message, sender) {
     switch (message?.type) {
       case "xreader:ask":
-        return ask(message.url, sender.tab?.windowId);
+        return ask(message.url, sender.tab);
       case "xreader:take":
         return takePending(sender.tab?.id);
       case "xreader:conversation":

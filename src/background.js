@@ -15,7 +15,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.action.onClicked.addListener((tab) => {
-  controller.open(tab?.windowId);
+  controller.open(tab);
 });
 
 chrome.windows.onRemoved.addListener((windowId) => {

@@ -3,7 +3,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   buttonLabel: "理解",
   rotateHours: 12,
   windowWidth: 480,
+  displayMode: "split",
 });
+
+export const DISPLAY_MODES = Object.freeze(["split", "popup"]);
 
 function clampNumber(value, min, max, fallback) {
   const number = Number(value);
@@ -22,5 +25,6 @@ export function normalizeSettings(raw = {}) {
     buttonLabel: nonBlank(input.buttonLabel, DEFAULT_SETTINGS.buttonLabel).trim(),
     rotateHours: clampNumber(input.rotateHours, 1, 168, DEFAULT_SETTINGS.rotateHours),
     windowWidth: clampNumber(input.windowWidth, 360, 1200, DEFAULT_SETTINGS.windowWidth),
+    displayMode: DISPLAY_MODES.includes(input.displayMode) ? input.displayMode : DEFAULT_SETTINGS.displayMode,
   };
 }

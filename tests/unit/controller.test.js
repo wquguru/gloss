@@ -4,6 +4,7 @@ import { GROK_HOME } from "../../src/lib/session.js";
 
 const HOUR = 3600 * 1000;
 const STATUS = "https://x.com/alice/status/111";
+const SENDER = { id: 1, windowId: 1 };
 
 function createFakes() {
   const data = {};
@@ -29,7 +30,11 @@ function createFakes() {
       Object.assign(tabsById.get(id), props);
     }),
     sendMessage: vi.fn(async () => undefined),
+    remove: vi.fn(async (id) => {
+      tabsById.delete(id);
+    }),
   };
+  tabsById.set(1, { id: 1, windowId: 1, index: 0, url: "https://x.com/home", splitViewId: -1 });
   const windows = {
     get: vi.fn(async (id) => {
       if (id !== 1) throw new Error("No window");
@@ -70,51 +75,53 @@ describe("controller", () => {
       height: 1000,
     });
     expect(fakes.storage.data.pending).toMatchObject({ text: `理解${STATUS}`, fresh: false });
+    expect(fakes.tabs.sendMessage).toHaveBeenCalledWith(result.tabId, { type: "xreader:pending" });
   });
 
   it("hands the pending prompt only to the grok tab, once", async () => {
-    const { tabId } = await controller.ask(STATUS, 1);
+    const { tabId } = await controller.ask(STATUS, SENDER);
     expect(await controller.handleMessage({ type: "xreader:take" }, { tab: { id: 999 } })).toBeNull();
     expect(await controller.handleMessage({ type: "xreader:take" }, { tab: { id: tabId } })).toMatchObject({ text: `理解${STATUS}` });
     expect(await controller.takePending(tabId)).toBeNull();
   });
 
   it("drops stale pending prompts", async () => {
-    const { tabId } = await controller.ask(STATUS, 1);
+    const { tabId } = await controller.ask(STATUS, SENDER);
     clock += PENDING_TTL_MS + 1;
     expect(await controller.takePending(tabId)).toBeNull();
   });
 
   it("records the conversation and reuses the same tab without reloading", async () => {
-    const { tabId } = await controller.ask(STATUS, 1);
+    const { tabId } = await controller.ask(STATUS, SENDER);
     const conv = "https://x.com/i/grok/c/abc";
     await controller.handleMessage({ type: "xreader:conversation", url: conv }, { tab: { id: tabId } });
     expect(fakes.storage.data.session).toEqual({ conversationUrl: conv, startedAt: clock });
     fakes.tabs.byId.get(tabId).url = conv;
     clock += HOUR;
-    const second = await controller.ask("https://x.com/bob/status/222", 1);
-    expect(second).toMatchObject({ reused: true, targetUrl: conv, fresh: false });
-    expect(fakes.tabs.update).not.toHaveBeenCalled();
+    const second = await controller.ask("https://x.com/bob/status/222", SENDER);
+    expect(second).toMatchObject({ reused: true, targetUrl: conv, fresh: false, mode: "popup" });
+    expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { active: true });
+    expect(fakes.tabs.update).not.toHaveBeenCalledWith(tabId, expect.objectContaining({ url: expect.any(String) }));
     expect(fakes.tabs.sendMessage).toHaveBeenCalledWith(tabId, { type: "xreader:pending" });
     expect(fakes.windows.update).toHaveBeenCalledWith(expect.any(Number), { focused: true });
   });
 
   it("ignores conversation reports from other tabs", async () => {
-    await controller.ask(STATUS, 1);
+    await controller.ask(STATUS, SENDER);
     await controller.onConversation(12345, "https://x.com/i/grok/c/zzz");
     expect(fakes.storage.data.session).toBeNull();
   });
 
   it("rotates to a new conversation after the configured hours", async () => {
     fakes.storage.data.settings = { rotateHours: 24 };
-    const { tabId } = await controller.ask(STATUS, 1);
+    const { tabId } = await controller.ask(STATUS, SENDER);
     const conv = "https://x.com/i/grok/c/abc";
     await controller.onConversation(tabId, conv);
     fakes.tabs.byId.get(tabId).url = conv;
     clock += 23 * HOUR;
-    expect((await controller.ask(STATUS, 1)).targetUrl).toBe(conv);
+    expect((await controller.ask(STATUS, SENDER)).targetUrl).toBe(conv);
     clock += 2 * HOUR;
-    const rotated = await controller.ask(STATUS, 1);
+    const rotated = await controller.ask(STATUS, SENDER);
     expect(rotated).toMatchObject({ targetUrl: GROK_HOME, fresh: true, reused: true });
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME, active: true });
     expect(fakes.storage.data.session).toBeNull();
@@ -122,9 +129,9 @@ describe("controller", () => {
   });
 
   it("recreates the window when the stored tab is gone", async () => {
-    const first = await controller.ask(STATUS, 1);
+    const first = await controller.ask(STATUS, SENDER);
     fakes.tabs.byId.delete(first.tabId);
-    const second = await controller.ask(STATUS, 1);
+    const second = await controller.ask(STATUS, SENDER);
     expect(second.reused).toBe(false);
     expect(fakes.windows.create).toHaveBeenCalledTimes(2);
   });
@@ -135,14 +142,14 @@ describe("controller", () => {
       throw new Error("Bounds must be at least 50% within visible screen space.");
     });
     fakes.windows.create.mockImplementation(original);
-    const result = await controller.ask(STATUS, 1);
+    const result = await controller.ask(STATUS, SENDER);
     expect(result.reused).toBe(false);
     expect(fakes.windows.create).toHaveBeenLastCalledWith({ url: GROK_HOME, type: "popup", focused: true, width: 480 });
     expect(fakes.storage.data.grok.tabId).toBe(result.tabId);
   });
 
   it("forgets the grok window when it is closed", async () => {
-    await controller.ask(STATUS, 1);
+    await controller.ask(STATUS, SENDER);
     const { windowId } = fakes.storage.data.grok;
     await controller.onWindowRemoved(windowId + 1000);
     expect(fakes.storage.data.grok).not.toBeNull();
@@ -151,7 +158,7 @@ describe("controller", () => {
   });
 
   it("new-session clears the session and sends the tab home", async () => {
-    const { tabId } = await controller.ask(STATUS, 1);
+    const { tabId } = await controller.ask(STATUS, SENDER);
     await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
     await controller.handleMessage({ type: "xreader:new-session" }, {});
     expect(fakes.storage.data.session).toBeNull();
@@ -161,7 +168,7 @@ describe("controller", () => {
   it("open focuses or creates the window without queuing a prompt", async () => {
     await controller.open(undefined);
     expect(fakes.windows.create).toHaveBeenCalledWith({ url: GROK_HOME, type: "popup", focused: true, width: 480, height: 900 });
-    await controller.open(1);
+    await controller.open(SENDER);
     expect(fakes.windows.create).toHaveBeenCalledTimes(1);
     expect(fakes.tabs.sendMessage).not.toHaveBeenCalled();
     expect(fakes.storage.data.pending).toBeUndefined();
@@ -171,5 +178,89 @@ describe("controller", () => {
     expect(await controller.handleMessage({ type: "xreader:status" }, {})).toMatchObject({ session: null, settings: { rotateHours: 12 } });
     expect(await controller.handleMessage({ type: "nope" }, {})).toBeNull();
     expect(await controller.handleMessage(undefined, {})).toBeNull();
+  });
+});
+
+describe("controller split mode", () => {
+  let fakes;
+  let clock;
+  let controller;
+  let nextSplit;
+
+  beforeEach(() => {
+    fakes = createFakes();
+    clock = 1_000_000;
+    nextSplit = 500;
+    let nextTab = 2000;
+    fakes.tabs.create = vi.fn(async ({ url, windowId, index }) => {
+      const tab = { id: nextTab++, windowId, index, url, splitViewId: -1 };
+      fakes.tabs.byId.set(tab.id, tab);
+      return { ...tab };
+    });
+    fakes.tabs.createSplit = vi.fn(async (ids) => {
+      const splitId = nextSplit++;
+      for (const id of ids) fakes.tabs.byId.get(id).splitViewId = splitId;
+      return splitId;
+    });
+    controller = createController({ ...fakes, now: () => clock });
+  });
+
+  it("splits the sender tab with a new grok tab next to it", async () => {
+    const result = await controller.ask(STATUS, SENDER);
+    expect(result).toMatchObject({ mode: "split", reused: false, targetUrl: GROK_HOME });
+    expect(fakes.tabs.create).toHaveBeenCalledWith({ url: GROK_HOME, windowId: 1, index: 1, active: false });
+    expect(fakes.tabs.createSplit).toHaveBeenCalledWith([1, result.tabId]);
+    expect(fakes.windows.create).not.toHaveBeenCalled();
+    expect(fakes.storage.data.grok).toEqual({ tabId: result.tabId, windowId: 1 });
+    expect(fakes.tabs.sendMessage).toHaveBeenCalledWith(result.tabId, { type: "xreader:pending" });
+  });
+
+  it("reuses the grok tab while it is split with the sender", async () => {
+    const first = await controller.ask(STATUS, SENDER);
+    const second = await controller.ask(STATUS, SENDER);
+    expect(second).toMatchObject({ mode: "split", reused: true, tabId: first.tabId });
+    expect(fakes.tabs.createSplit).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves grok next to a different sender tab and closes the old one", async () => {
+    const first = await controller.ask(STATUS, SENDER);
+    fakes.tabs.byId.set(7, { id: 7, windowId: 1, index: 3, url: "https://x.com/home", splitViewId: -1 });
+    const second = await controller.ask(STATUS, { id: 7, windowId: 1 });
+    expect(second).toMatchObject({ mode: "split", reused: false });
+    expect(second.tabId).not.toBe(first.tabId);
+    expect(fakes.tabs.remove).toHaveBeenCalledWith(first.tabId);
+    expect(fakes.tabs.createSplit).toHaveBeenLastCalledWith([7, second.tabId]);
+  });
+
+  it("navigates the reused split tab to the current session conversation", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    const conv = "https://x.com/i/grok/c/abc";
+    await controller.onConversation(tabId, conv);
+    fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/other";
+    await controller.ask(STATUS, SENDER);
+    expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: conv, active: true });
+  });
+
+  it("falls back to a popup when the sender is already split with another tab", async () => {
+    fakes.tabs.byId.get(1).splitViewId = 42;
+    const result = await controller.ask(STATUS, SENDER);
+    expect(result.mode).toBe("popup");
+    expect(fakes.tabs.create).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a popup and cleans up when createSplit fails", async () => {
+    fakes.tabs.createSplit.mockRejectedValueOnce(new Error("unsupported"));
+    const result = await controller.ask(STATUS, SENDER);
+    expect(result.mode).toBe("popup");
+    const createdTabId = (await fakes.tabs.create.mock.results[0].value).id;
+    expect(fakes.tabs.remove).toHaveBeenCalledWith(createdTabId);
+    expect(fakes.storage.data.grok.tabId).toBe(result.tabId);
+  });
+
+  it("uses a popup when the user prefers it", async () => {
+    fakes.storage.data.settings = { displayMode: "popup" };
+    const result = await controller.ask(STATUS, SENDER);
+    expect(result.mode).toBe("popup");
+    expect(fakes.tabs.createSplit).not.toHaveBeenCalled();
   });
 });

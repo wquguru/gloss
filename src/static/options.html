@@ -6,7 +6,7 @@
     <style>
       body { font: 14px/1.6 -apple-system, BlinkMacSystemFont, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
       label { display: block; margin: 12px 0 4px; font-weight: 600; }
-      input { width: 100%; box-sizing: border-box; padding: 6px 8px; }
+      input, select { width: 100%; box-sizing: border-box; padding: 6px 8px; }
       .hint { color: #666; font-size: 12px; }
       .actions { margin-top: 20px; display: flex; gap: 8px; align-items: center; }
     </style>
@@ -19,9 +19,15 @@
       <div class="hint">{url} 会被替换为推文链接；不写 {url} 时链接接在末尾。</div>
       <label for="buttonLabel">按钮文字</label>
       <input id="buttonLabel" name="buttonLabel" />
+      <label for="displayMode">Grok 显示方式</label>
+      <select id="displayMode" name="displayMode">
+        <option value="split">与当前标签分屏（推荐）</option>
+        <option value="popup">独立窗口</option>
+      </select>
+      <div class="hint">分屏需要 Chrome 支持 tabs.createSplit；不支持时自动改用独立窗口。</div>
       <label for="rotateHours">会话轮换间隔（小时）</label>
       <input id="rotateHours" name="rotateHours" type="number" min="1" max="168" />
-      <label for="windowWidth">Grok 窗口宽度（像素）</label>
+      <label for="windowWidth">独立窗口宽度（像素）</label>
       <input id="windowWidth" name="windowWidth" type="number" min="360" max="1200" />
       <div class="actions">
         <button type="submit">保存</button>

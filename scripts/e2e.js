@@ -50,6 +50,11 @@ try {
   assert.equal(await feed.locator(".xreader-ask").count(), 2);
   step("buttons injected next to each post");
 
+  const tabsOf = () =>
+    storage(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, split: t.splitViewId, windowId: t.windowId }))));
+  const grokState = () => storage(() => chrome.storage.local.get("grok").then(({ grok: g }) => g));
+  const splitOf = async (urlPart) => (await tabsOf()).find((t) => (t.url ?? "").includes(urlPart))?.split;
+
   const popupPromise = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   const popup = await popupPromise;
@@ -57,7 +62,12 @@ try {
   assert.equal(new URL(popup.url()).pathname, "/i/grok");
   assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
   assert.equal(await popup.evaluate(() => window.__submitted), 0);
-  step("first click opens grok popup and fills prompt without sending");
+  step("first click opens grok and fills prompt without sending");
+
+  const feedSplit = await splitOf("/home");
+  assert.ok(feedSplit > 0, "feed tab should be in a split view");
+  assert.equal(await splitOf("/i/grok"), feedSplit);
+  step("grok tab is split side by side with the feed tab");
 
   await popup.evaluate(() => history.pushState({}, "", "/i/grok/c/conv-1"));
   await popup.waitForTimeout(1500);
@@ -74,7 +84,7 @@ try {
     await popup.inputValue("textarea"),
     "理解https://x.com/alice/status/111\n理解https://x.com/bob/status/222",
   );
-  step("second click reuses the same window and conversation");
+  step("second click reuses the same split tab and conversation");
 
   await storage(() =>
     chrome.storage.local.get("session").then(({ session: s }) => chrome.storage.local.set({ session: { ...s, startedAt: 0 } })),
@@ -102,14 +112,32 @@ try {
   assert.match(await popup.inputValue("textarea"), /解释：https:\/\/x\.com\/bob\/status\/222$/);
   step("custom prompt template used");
 
-  await popup.close();
+  const feed2 = await context.newPage();
+  await feed2.goto("https://x.com/explore");
+  await feed2.waitForSelector(".xreader-ask");
+  const moved = context.waitForEvent("page");
+  const oldClosed = popup.waitForEvent("close");
+  await feed2.locator(".xreader-ask").first().click();
+  const grok2 = await moved;
+  await oldClosed;
+  await grok2.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(await grok2.inputValue("textarea"), "解释：https://x.com/alice/status/111");
+  const exploreSplit = await splitOf("/explore");
+  assert.ok(exploreSplit > 0);
+  const grok2Id = (await grokState()).tabId;
+  assert.equal((await tabsOf()).find((t) => t.id === grok2Id).split, exploreSplit);
+  step("grok follows to a different feed tab and the old grok tab closes");
+
+  await storage(() => chrome.storage.local.set({ settings: { displayMode: "popup" } }));
+  await grok2.close();
   const reopened = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   const popup2 = await reopened;
   await popup2.waitForFunction(() => document.querySelector("textarea")?.value);
-  assert.equal(await popup2.inputValue("textarea"), "解释：https://x.com/alice/status/111");
-  step("closed grok window is recreated on next click");
-
+  assert.equal(await popup2.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  const { windowId } = await grokState();
+  assert.equal(await storage((id) => chrome.windows.get(id).then((w) => w.type), windowId), "popup");
+  step("popup display mode opens a separate docked window");
   console.log("e2e passed");
 } finally {
   await context.close();
