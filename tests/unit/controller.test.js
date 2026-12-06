@@ -85,6 +85,12 @@ describe("controller", () => {
     expect(await controller.takePending(tabId)).toBeNull();
   });
 
+  it("hands out a pending prompt once even when taken concurrently", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    const results = await Promise.all([controller.takePending(tabId), controller.takePending(tabId)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
   it("drops stale pending prompts", async () => {
     const { tabId } = await controller.ask(STATUS, SENDER);
     clock += PENDING_TTL_MS + 1;
@@ -109,7 +115,7 @@ describe("controller", () => {
   it("ignores conversation reports from other tabs", async () => {
     await controller.ask(STATUS, SENDER);
     await controller.onConversation(12345, "https://x.com/i/grok/c/zzz");
-    expect(fakes.storage.data.session).toBeNull();
+    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
   });
 
   it("rotates to a new conversation after the configured hours", async () => {
@@ -124,8 +130,10 @@ describe("controller", () => {
     const rotated = await controller.ask(STATUS, SENDER);
     expect(rotated).toMatchObject({ targetUrl: GROK_HOME, fresh: true, reused: true });
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME, active: true });
-    expect(fakes.storage.data.session).toBeNull();
+    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
     expect(fakes.storage.data.pending).toMatchObject({ fresh: true, rotateHours: 24 });
+    clock += 1000;
+    expect((await controller.ask(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
   });
 
   it("recreates the window when the stored tab is gone", async () => {
@@ -148,6 +156,34 @@ describe("controller", () => {
     expect(fakes.storage.data.grok.tabId).toBe(result.tabId);
   });
 
+  it("adopts the grok tab's conversation when no session was ever recorded", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    delete fakes.storage.data.session;
+    fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08";
+    const result = await controller.ask(STATUS, SENDER);
+    expect(result).toMatchObject({ targetUrl: "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08", fresh: false });
+    expect(fakes.storage.data.session).toEqual({
+      conversationUrl: "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08",
+      startedAt: clock,
+    });
+  });
+
+  it("records conversations from tab url updates of the grok tab only", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    await controller.onConversation(tabId, "https://x.com/home");
+    expect(fakes.storage.data.session.conversationUrl).toBeNull();
+    await controller.onConversation(tabId, "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
+    expect(fakes.storage.data.session.conversationUrl).toBe("https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
+  });
+
+  it("forgets the grok tab when it is closed", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    await controller.onTabRemoved(tabId + 1);
+    expect(fakes.storage.data.grok).not.toBeNull();
+    await controller.onTabRemoved(tabId);
+    expect(fakes.storage.data.grok).toBeNull();
+  });
+
   it("forgets the grok window when it is closed", async () => {
     await controller.ask(STATUS, SENDER);
     const { windowId } = fakes.storage.data.grok;
@@ -160,8 +196,10 @@ describe("controller", () => {
   it("new-session clears the session and sends the tab home", async () => {
     const { tabId } = await controller.ask(STATUS, SENDER);
     await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
+    fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/abc";
     await controller.handleMessage({ type: "xreader:new-session" }, {});
-    expect(fakes.storage.data.session).toBeNull();
+    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
+    expect((await controller.ask(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME });
   });
 
@@ -230,6 +268,17 @@ describe("controller split mode", () => {
     expect(second.tabId).not.toBe(first.tabId);
     expect(fakes.tabs.remove).toHaveBeenCalledWith(first.tabId);
     expect(fakes.tabs.createSplit).toHaveBeenLastCalledWith([7, second.tabId]);
+  });
+
+  it("keeps the conversation when grok moves to another tab after the session was lost", async () => {
+    const first = await controller.ask(STATUS, SENDER);
+    const conv = "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08";
+    fakes.tabs.byId.get(first.tabId).url = conv;
+    delete fakes.storage.data.session;
+    fakes.tabs.byId.set(7, { id: 7, windowId: 1, index: 3, url: "https://x.com/home", splitViewId: -1 });
+    const second = await controller.ask(STATUS, { id: 7, windowId: 1 });
+    expect(second).toMatchObject({ mode: "split", reused: false, targetUrl: conv });
+    expect(fakes.tabs.create).toHaveBeenLastCalledWith({ url: conv, windowId: 1, index: 4, active: false });
   });
 
   it("navigates the reused split tab to the current session conversation", async () => {

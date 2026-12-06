@@ -1,5 +1,5 @@
 import { buildPrompt } from "./tweet.js";
-import { GROK_HOME, planNavigation, recordConversation, sameDestination, isActive } from "./session.js";
+import { GROK_HOME, conversationIdFrom, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
 import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
 
@@ -95,9 +95,19 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     return showPopup(targetUrl, senderTab?.windowId, settings, withPrompt);
   }
 
+  async function currentSession() {
+    const { session } = await storage.get("session");
+    if (session) return session;
+    const tab = await grokTab();
+    if (!tab || !conversationIdFrom(tab.url)) return session ?? null;
+    const adopted = { conversationUrl: tab.url, startedAt: now() };
+    await storage.set({ session: adopted });
+    return adopted;
+  }
+
   async function ask(statusUrl, senderTab) {
     const settings = await loadSettings();
-    const { session } = await storage.get("session");
+    const session = await currentSession();
     const plan = planNavigation(session, now(), settings.rotateHours);
     const text = buildPrompt(settings.template, statusUrl);
     await storage.set({
@@ -110,17 +120,23 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
 
   async function open(senderTab) {
     const settings = await loadSettings();
-    const { session } = await storage.get("session");
+    const session = await currentSession();
     const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
     return show(target, senderTab, settings, false);
   }
 
-  async function takePending(senderTabId) {
-    const { pending, grok } = await storage.get(["pending", "grok"]);
-    if (!pending || grok?.tabId !== senderTabId) return null;
-    await storage.set({ pending: null });
-    if (now() - pending.createdAt > PENDING_TTL_MS) return null;
-    return pending;
+  let takeQueue = Promise.resolve();
+
+  function takePending(senderTabId) {
+    const run = takeQueue.then(async () => {
+      const { pending, grok } = await storage.get(["pending", "grok"]);
+      if (!pending || grok?.tabId !== senderTabId) return null;
+      await storage.set({ pending: null });
+      if (now() - pending.createdAt > PENDING_TTL_MS) return null;
+      return pending;
+    });
+    takeQueue = run.catch(() => null);
+    return run;
   }
 
   async function onConversation(senderTabId, href) {
@@ -132,9 +148,14 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
   }
 
   async function newSession() {
-    await storage.set({ session: null });
+    await storage.set({ session: emptySession(now()) });
     const tab = await grokTab();
     if (tab) await tabs.update(tab.id, { url: GROK_HOME });
+  }
+
+  async function onTabRemoved(tabId) {
+    const { grok } = await storage.get("grok");
+    if (grok?.tabId === tabId) await storage.set({ grok: null });
   }
 
   async function onWindowRemoved(windowId) {
@@ -161,5 +182,5 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     }
   }
 
-  return { ask, open, takePending, onConversation, newSession, onWindowRemoved, handleMessage };
+  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage };
 }

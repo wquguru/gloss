@@ -3,8 +3,15 @@ import { normalizeSettings } from "../lib/settings.js";
 
 let label = null;
 
+for (const stale of document.querySelectorAll(".xreader-ask")) stale.remove();
+for (const article of document.querySelectorAll("[data-xreader]")) delete article.dataset.xreader;
+
+function alive() {
+  return Boolean(chrome.runtime?.id);
+}
+
 function ask(url) {
-  chrome.runtime.sendMessage({ type: "xreader:ask", url });
+  if (alive()) chrome.runtime.sendMessage({ type: "xreader:ask", url }).catch(() => {});
 }
 
 function scan() {
@@ -24,11 +31,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 let scheduled = false;
-new MutationObserver(() => {
+const observer = new MutationObserver(() => {
+  if (!alive()) return observer.disconnect();
   if (scheduled) return;
   scheduled = true;
   requestAnimationFrame(() => {
     scheduled = false;
     scan();
   });
-}).observe(document.documentElement, { childList: true, subtree: true });
+});
+observer.observe(document.documentElement, { childList: true, subtree: true });

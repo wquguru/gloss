@@ -32,7 +32,11 @@ export function planNavigation(session, now, hours) {
   if (isActive(session, now, hours)) {
     return { targetUrl: session.conversationUrl, fresh: false, session };
   }
-  return { targetUrl: GROK_HOME, fresh: Boolean(session?.conversationUrl), session: null };
+  return { targetUrl: GROK_HOME, fresh: Boolean(session?.conversationUrl), session: emptySession(now) };
+}
+
+export function emptySession(now) {
+  return { conversationUrl: null, startedAt: now };
 }
 
 export function sameDestination(tabUrl, targetUrl) {

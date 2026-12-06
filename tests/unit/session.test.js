@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GROK_HOME,
   conversationIdFrom,
+  emptySession,
   isActive,
   isGrokHome,
   planNavigation,
@@ -42,10 +43,11 @@ describe("planNavigation", () => {
     expect(planNavigation(session, 11 * HOUR, 12)).toEqual({ targetUrl: conv, fresh: false, session });
   });
   it("rotates an expired session", () => {
-    expect(planNavigation(session, 12 * HOUR, 12)).toEqual({ targetUrl: GROK_HOME, fresh: true, session: null });
+    expect(planNavigation(session, 12 * HOUR, 12)).toEqual({ targetUrl: GROK_HOME, fresh: true, session: emptySession(12 * HOUR) });
   });
   it("starts fresh without a session and does not flag rotation", () => {
-    expect(planNavigation(null, 0, 12)).toEqual({ targetUrl: GROK_HOME, fresh: false, session: null });
+    expect(planNavigation(null, 0, 12)).toEqual({ targetUrl: GROK_HOME, fresh: false, session: emptySession(0) });
+    expect(planNavigation(emptySession(0), 1, 12)).toMatchObject({ targetUrl: GROK_HOME, fresh: false });
   });
 });
 
@@ -68,6 +70,9 @@ describe("recordConversation", () => {
   it("keeps the same session object for the same conversation", () => {
     const session = { conversationUrl: conv, startedAt: 1 };
     expect(recordConversation(session, `${conv}?x=1`, 9)).toBe(session);
+  });
+  it("fills an intentionally empty session", () => {
+    expect(recordConversation(emptySession(1), conv, 7)).toEqual({ conversationUrl: conv, startedAt: 7 });
   });
   it("adopts a different conversation and ignores non conversation urls", () => {
     const session = { conversationUrl: conv, startedAt: 1 };

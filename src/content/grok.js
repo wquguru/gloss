@@ -9,8 +9,13 @@ function toast(text) {
   setTimeout(() => el.remove(), 4000);
 }
 
+function alive() {
+  return Boolean(chrome.runtime?.id);
+}
+
 async function deliver() {
-  const pending = await chrome.runtime.sendMessage({ type: "xreader:take" });
+  if (!alive()) return;
+  const pending = await chrome.runtime.sendMessage({ type: "xreader:take" }).catch(() => null);
   if (!pending?.text) return;
   const composer = await waitFor(() => findComposer(document));
   if (!composer) {
@@ -27,14 +32,16 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 let lastHref = "";
+let timer = null;
 function watchConversation() {
+  if (!alive()) return clearInterval(timer);
   if (location.href === lastHref) return;
   lastHref = location.href;
   if (conversationIdFrom(lastHref)) {
-    chrome.runtime.sendMessage({ type: "xreader:conversation", url: lastHref });
+    chrome.runtime.sendMessage({ type: "xreader:conversation", url: lastHref }).catch(() => {});
   }
 }
 
-setInterval(watchConversation, 1000);
+timer = setInterval(watchConversation, 1000);
 watchConversation();
 deliver();

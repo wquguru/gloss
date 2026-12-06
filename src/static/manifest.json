@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "XReader",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "在 x.com 推文旁加一个按钮，一键把推文链接交给停靠在旁边的 Grok 窗口。",
-  "permissions": ["storage"],
+  "permissions": ["storage", "scripting"],
   "host_permissions": ["https://x.com/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "XReader：打开 Grok 窗口" },

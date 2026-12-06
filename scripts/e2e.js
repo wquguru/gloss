@@ -41,7 +41,7 @@ const context = await chromium.launchPersistentContext(profile, {
 const step = (name) => console.log(`ok - ${name}`);
 
 try {
-  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  let worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   const storage = (fn, arg) => worker.evaluate(fn, arg);
 
   const feed = await context.newPage();
@@ -57,7 +57,7 @@ try {
 
   const popupPromise = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
-  const popup = await popupPromise;
+  let popup = await popupPromise;
   await popup.waitForFunction(() => document.querySelector("textarea")?.value);
   assert.equal(new URL(popup.url()).pathname, "/i/grok");
   assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
@@ -85,6 +85,41 @@ try {
     "理解https://x.com/alice/status/111\n理解https://x.com/bob/status/222",
   );
   step("second click reuses the same split tab and conversation");
+
+  const extensionId = new URL(worker.url()).host;
+  const extensionsPage = await context.newPage();
+  await extensionsPage.goto("chrome://extensions/");
+  await extensionsPage.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  const restarted = context.waitForEvent("serviceworker");
+  await extensionsPage.evaluate((id) => chrome.developerPrivate.reload(id, { failQuietly: true }), extensionId);
+  worker = await restarted;
+  await extensionsPage.close();
+  await feed.bringToFront();
+  await feed.waitForFunction(() => document.querySelectorAll(".xreader-ask").length === 2);
+  await popup.evaluate(() => history.pushState({}, "", "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08"));
+  await popup.waitForTimeout(500);
+  const afterReload = await storage(() => chrome.storage.local.get("session"));
+  assert.equal(afterReload.session.conversationUrl, "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
+  step("after extension reload, conversation in the already open grok tab is still recorded");
+
+  const otherFeed = await context.newPage();
+  await otherFeed.goto("https://x.com/notifications");
+  await otherFeed.waitForSelector(".xreader-ask");
+  const movedAfterReload = context.waitForEvent("page");
+  await otherFeed.locator(".xreader-ask").nth(1).click();
+  const popupAfterMove = await movedAfterReload;
+  await popupAfterMove.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(new URL(popupAfterMove.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
+  assert.equal(await popupAfterMove.inputValue("textarea"), "理解https://x.com/bob/status/222");
+  step("clicking from another tab keeps the same grok conversation");
+
+  const backHome = context.waitForEvent("page");
+  await feed.locator(".xreader-ask").first().click();
+  popup = await backHome;
+  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
+  assert.equal(new URL(popup.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
+  await otherFeed.close();
+  step("grok returns to the first feed tab with the same conversation");
 
   await storage(() =>
     chrome.storage.local.get("session").then(({ session: s }) => chrome.storage.local.set({ session: { ...s, startedAt: 0 } })),

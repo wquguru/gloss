@@ -41,6 +41,8 @@ Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. E
 | `xreader:new-session` | options | clears the session and sends the Grok tab home |
 | `xreader:status` | options | returns `{session, settings}` |
 
+The background also records conversations from `chrome.tabs.onUpdated` URL changes of the tracked Grok tab, so it keeps working when a content script is orphaned by an extension reload. On install/update, `x.js` / `grok.js` are re-injected into open x.com tabs. If `session` is missing entirely, the Grok tab's current conversation URL is adopted. `session {conversationUrl: null}` means "intentionally fresh" (after rotation or reset) and is never back-filled from the tab. `takePending` is serialized so a prompt is delivered once.
+
 Storage (`chrome.storage.local`): `settings`, `session {conversationUrl, startedAt}`, `grok {tabId, windowId}`, `pending {text, fresh, rotateHours, createdAt}`.
 
 ## Commands
