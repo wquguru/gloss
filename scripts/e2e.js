@@ -33,7 +33,7 @@ const context = await chromium.launchPersistentContext(profile, {
   args: [
     `--disable-extensions-except=${dist}`,
     `--load-extension=${dist}`,
-    `--host-resolver-rules=MAP x.com 127.0.0.1:${port}`,
+    `--host-resolver-rules=MAP x.com 127.0.0.1:${port}, MAP pbs.twimg.com ~NOTFOUND`,
     "--ignore-certificate-errors",
     "--no-proxy-server",
   ],
@@ -224,6 +224,12 @@ try {
   assert.ok(counted.today >= 5, `today ${counted.today}`);
   assert.equal(counted.badge, String(counted.today));
   assert.deepEqual(counted.bubbles, ["https://x.com/alice", "https://x.com/bob"]);
+  const people = await storage(() => chrome.storage.local.get("stats").then((r) => r.stats.people));
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(people).map(([h, p]) => [h, p.avatar])),
+    { alice: "https://pbs.twimg.com/profile_images/111/alice_x96.jpg", bob: null },
+  );
+  assert.equal(await options.locator('.avatar-bubble[href="https://x.com/bob"]').textContent(), "B");
   await options.click('[data-tab="settings"]');
   await options.waitForSelector('[data-view="settings"]:not([hidden])');
   assert.equal(await options.isHidden('[data-view="overview"]'), true);

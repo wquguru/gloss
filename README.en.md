@@ -16,9 +16,9 @@
 
 <p>If Gloss saves you a few tab switches, leave a ⭐ on the repo.</p>
 
-<img src="docs/demo.gif" width="800" alt="Clicking the lightbulb button in an x.com post action bar opens x.com/i/grok in a Chrome split view with the post link pre-filled in the prompt box" />
+<img src="docs/demo.gif" width="800" alt="Clicking the lightbulb button at the top right of an x.com post opens x.com/i/grok in a Chrome split view with the post link pre-filled in the prompt box" />
 
-<p><sub>Clicking the lightbulb in a post's action bar opens Grok beside your timeline with the post URL already filled in—just press Enter.</sub></p>
+<p><sub>Clicking the lightbulb at the top right of a post opens Grok beside your timeline with the post URL already filled in—just press Enter.</sub></p>
 
 </div>
 
@@ -45,7 +45,7 @@ Then load the generated `dist/` folder via `chrome://extensions`.
 
 ## Usage
 
-1. Browse `x.com`. Gloss adds a lightbulb button to each post's action bar, right next to X's native Grok "Explain this post" button (posts without the native button show a text button instead).
+1. Browse `x.com`. Gloss adds a lightbulb button to the top right of each post, right next to X's native Grok "Explain this post" icon (posts without the native icon get a text button in the bottom action bar instead).
 2. Click it to open `https://x.com/i/grok` side by side with your current tab using Chrome's native split view (Chrome 158+). On earlier versions, Gloss opens a standalone window docked to the right side of your screen.
 3. The Grok prompt box is pre-filled with the prompt and post link. Press Enter whenever you're ready to send.
 4. Gloss reuses the same Grok conversation for 12 hours by default so you can keep asking about more posts in one thread. Once it expires, the next click starts a new conversation and notifies you.
@@ -76,10 +76,11 @@ In medieval manuscripts, a *gloss* was a commentary written in the margin right 
 | Permission | Purpose |
 | --- | --- |
 | `storage` | Saves your settings and active session state locally |
+| `alarms` | Refreshes the toolbar badge with today's ask count every 15 minutes |
 | `scripting` | Re-injects the button into already-open `x.com` tabs after install or update so you don't need to refresh |
 | `https://x.com/*` | Limits the extension to X pages only |
 
-No servers, no analytics, and no remote code. All data stays on your device in `chrome.storage.local`. See [PRIVACY.md](PRIVACY.md) for details.
+No servers, no uploaded analytics, and no remote code. Usage stats (toolbar badge, plus the trend, hour heatmap and author bubbles on the options page) are computed locally, kept 90 days and can be cleared in one click. All data stays on your device in `chrome.storage.local`. See [PRIVACY.md](PRIVACY.md) for details.
 
 ## FAQ
 

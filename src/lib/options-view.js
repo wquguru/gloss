@@ -4,8 +4,8 @@ export const SAMPLE_URL = "https://x.com/user/status/1234567890";
 
 export const TEMPLATE_PRESETS = Object.freeze([
   { label: "理解", value: "理解{url}" },
-  { label: "三句话总结", value: "用三句话总结这条推文：{url}" },
-  { label: "背景与争议", value: "这条推文的背景、关键信息和可能的争议是什么？{url}" },
+  { label: "三句话总结", value: "用三句话总结这条帖子：{url}" },
+  { label: "背景与争议", value: "这条帖子的背景、关键信息和可能的争议是什么？{url}" },
   { label: "English", value: "Explain this post in plain English: {url}" },
 ]);
 
@@ -33,7 +33,7 @@ export function conversationLabel(url) {
 
 export function sessionView(session, rotateHours, now) {
   if (!session) {
-    return { state: "none", title: "还没有会话", detail: "点推文右上角的灯泡按钮，开始今天的第一次提问", progress: 0, url: null };
+    return { state: "none", title: "还没有会话", detail: "点帖子右上角的灯泡按钮，开始今天的第一次提问", progress: 0, url: null };
   }
   if (!session.conversationUrl) {
     return { state: "pending", title: "等待新会话", detail: "在 Grok 里发出第一条消息后开始计时", progress: 0, url: null };
