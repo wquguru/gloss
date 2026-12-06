@@ -192,13 +192,33 @@ export function createController({ storage, tabs, windows, action = null, extens
     return { ...result, targetUrl: plan.targetUrl, fresh: plan.fresh, text };
   }
 
+  async function openNow(senderTab) {
+    const settings = await loadSettings();
+    const session = await currentSession();
+    const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
+    await trace("open", { senderTabId: senderTab?.id ?? null, target });
+    return show(target, senderTab, settings, false);
+  }
+
   function open(senderTab) {
+    return serialized(() => openNow(senderTab));
+  }
+
+  async function recentFeedTab(windowId) {
+    if (typeof tabs.query !== "function") return null;
+    const query = windowId == null ? { url: "https://x.com/*" } : { url: "https://x.com/*", windowId };
+    const found = await tabs.query(query).catch(() => []);
+    const feeds = found.filter((tab) => !isGrokPage(tab.url));
+    feeds.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+    return feeds[0] ?? null;
+  }
+
+  function openFromPage(pageTab) {
     return serialized(async () => {
-      const settings = await loadSettings();
-      const session = await currentSession();
-      const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
-      await trace("open", { senderTabId: senderTab?.id ?? null, target });
-      return show(target, senderTab, settings, false);
+      const feed = await recentFeedTab(pageTab?.windowId);
+      if (!feed) return openNow({ windowId: pageTab?.windowId ?? null });
+      await tabs.update(feed.id, { active: true });
+      return openNow(feed);
     });
   }
 
@@ -264,7 +284,7 @@ export function createController({ storage, tabs, windows, action = null, extens
     return Boolean(extensionOrigin) && typeof sender?.url === "string" && sender.url.startsWith(extensionOrigin);
   }
 
-  const EXTENSION_PAGE_MESSAGES = new Set(["xreader:clear-stats", "xreader:new-session", "xreader:status"]);
+  const EXTENSION_PAGE_MESSAGES = new Set(["xreader:clear-stats", "xreader:new-session", "xreader:open", "xreader:status"]);
 
   async function handleMessage(message, sender) {
     if (EXTENSION_PAGE_MESSAGES.has(message?.type) && !fromExtensionPage(sender)) {
@@ -287,6 +307,8 @@ export function createController({ storage, tabs, windows, action = null, extens
         return onConversation(sender.tab?.id, message.url, "content");
       case "xreader:new-session":
         return newSession();
+      case "xreader:open":
+        return openFromPage(sender.tab);
       case "xreader:status": {
         const { session, grok, trace: entries } = await storage.get(["session", "grok", "trace"]);
         return {
@@ -302,5 +324,5 @@ export function createController({ storage, tabs, windows, action = null, extens
     }
   }
 
-  return { ask, open, takePending, expirePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace, refreshBadge };
+  return { ask, open, openFromPage, takePending, expirePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace, refreshBadge };
 }

@@ -50,7 +50,7 @@ Then load the generated `dist/` folder via `chrome://extensions`.
 3. The Grok prompt box is pre-filled with the prompt and post link. Press Enter whenever you're ready to send.
 4. Gloss reuses the same Grok conversation for 12 hours by default so you can keep asking about more posts in one thread. Once it expires, the next click starts a new conversation and notifies you.
 
-**Options page (right-click the toolbar icon → Options)**
+**Options page (click the toolbar icon)**
 
 - Prompt template and button label
 - Display mode (split view or standalone window) and window width
@@ -101,7 +101,7 @@ Native split view requires Chrome 158+. On older versions, Gloss automatically f
 <details>
 <summary>What if the button doesn't show up on posts?</summary>
 
-X occasionally updates its page structure, which can affect button placement. Right-click the toolbar icon, open **Options**, click **Copy diagnostic info**, and paste it into a [GitHub issue](https://github.com/wquguru/gloss/issues).
+X occasionally updates its page structure, which can affect button placement. Click the toolbar icon to open the options page, click **Copy diagnostic info**, and paste it into a [GitHub issue](https://github.com/wquguru/gloss/issues).
 
 </details>
 

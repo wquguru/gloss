@@ -26,6 +26,7 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 | `src/background.js` | Wires the controller to `chrome.*` events only |
 | `src/content/x.js` | Content script for x.com timelines (excluded on `/i/grok*`) |
 | `src/content/grok.js` | Content script for the Grok page: takes pending prompt, reports conversation URL |
+| `src/lib/links.js` | User-added quick links on the options page: https-only parsing, dedupe, 20-link cap |
 | `src/lib/stats.js` | Local usage stats: per-day/hour counts, sessions, authors + avatars (90-day retention), summary, persona, badge, bubble packing |
 | `src/lib/options-view.js` | Options page view model: session status, countdown, presets, trace formatting, stats formatting |
 | `src/options.js`, `src/static/options.{html,css}` | Options page with 概览 (status + stats) / 设置 tabs, in X's visual language (600px column, hairline dividers, black pill buttons, blue accent; auto-save, light/dark) |
@@ -46,14 +47,15 @@ Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. E
 | `xreader:pending` | background → grok.js | prompt is ready, call `take` |
 | `xreader:conversation` `{url}` | grok.js | records the conversation URL and starts its clock |
 | `xreader:new-session` | options | clears the session and sends the Grok tab home |
+| `xreader:open` | options | opens Grok (current conversation or home) beside the most recently used x.com feed tab in the options window, or a docked popup if there is none |
 | `xreader:status` | options | returns `{session, grok, trace, settings, stats}` (stats is the summary) |
 | `xreader:clear-stats` | options | resets `stats`, refreshes the badge, returns the empty summary |
 
-`new-session`, `status` and `clear-stats` are accepted only when `sender.url` starts with the extension's own origin (`extensionOrigin`); content scripts get `null` and a `message-rejected` trace entry. Expired `pending` is also swept on startup and on the 15-minute alarm. The tracked Grok tab is only used while its URL is an `https://x.com/i/grok*` page; once the user navigates it elsewhere it is forgotten (never navigated back, messaged or closed). Trace entries never contain post URLs.
+Clicking the toolbar icon opens the options page (`chrome.runtime.openOptionsPage`). `new-session`, `open`, `status` and `clear-stats` are accepted only when `sender.url` starts with the extension's own origin (`extensionOrigin`); content scripts get `null` and a `message-rejected` trace entry. Expired `pending` is also swept on startup and on the 15-minute alarm. The tracked Grok tab is only used while its URL is an `https://x.com/i/grok*` page; once the user navigates it elsewhere it is forgotten (never navigated back, messaged or closed). Trace entries never contain post URLs.
 
 The background also records conversations from `chrome.tabs.onUpdated` URL changes of the tracked Grok tab, so it keeps working when a content script is orphaned by an extension reload. On install/update, `x.js` / `grok.js` are re-injected into open x.com tabs; each script guards against running twice via `globalThis.__xreaderFeed` / `__xreaderGrok` unless the previous instance is orphaned. If `session` is missing entirely, the Grok tab's current conversation URL is adopted. `session {conversationUrl: null}` means "intentionally fresh" (after rotation or reset) and is never back-filled from the tab. `takePending` is serialized so a prompt is delivered once.
 
-Storage (`chrome.storage.local`): `settings`, `session {conversationUrl, startedAt, asks}`, `stats {since, total, totalSessions, days{YYYY-MM-DD: {count, sessions, hours[24], authors}}, people{handle: {avatar, last}}}`, `grok {tabId, windowId}`, `pending {text, fresh, rotateHours, createdAt}`.
+Storage (`chrome.storage.local`): `settings`, `session {conversationUrl, startedAt, asks}`, `stats {since, total, totalSessions, days{YYYY-MM-DD: {count, sessions, hours[24], authors}}, people{handle: {avatar, last}}}`, `grok {tabId, windowId}`, `links [{title, url}]` (user-added, https only, empty by default; never ship preset third-party links), `pending {text, fresh, rotateHours, createdAt}`.
 
 ## Commands
 

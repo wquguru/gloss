@@ -9,6 +9,9 @@
     "message": "在 x.com 每条帖子旁加一个按钮，点一下 Grok 在旁边分屏打开，填好问题，由你按回车发送。"
   },
   "actionTitle": {
-    "message": "注疏：打开 Grok"
+    "message": "注疏：概览与设置"
+  },
+  "followAuthor": {
+    "message": "在 X 上关注作者 @wquguru"
   }
 }

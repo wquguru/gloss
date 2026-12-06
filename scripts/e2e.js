@@ -243,6 +243,46 @@ try {
   await options.waitForSelector("#stats-empty:not([hidden])");
   assert.equal(await storage(() => chrome.action.getBadgeText({})), "");
   step("options overview shows today's asks, author bubbles and the badge; clearing resets both");
+
+  const grokBefore = (await grokState()).tabId;
+  const pagesBeforeOpen = context.pages().length;
+  const openLabel = await options.textContent("#open-session");
+  const hasConversation = Boolean((await storage(() => chrome.storage.local.get("session"))).session?.conversationUrl);
+  assert.equal(openLabel, hasConversation ? "打开当前会话" : "打开 Grok");
+  await options.click("#open-session");
+  await options.waitForFunction(async () => {
+    const { trace } = await chrome.storage.local.get("trace");
+    return trace.some((e) => e.event === "open");
+  });
+  const opened = await storage(() => chrome.storage.local.get("trace").then((r) => r.trace.filter((e) => e.event === "open").pop()));
+  assert.equal((await grokState()).tabId, grokBefore);
+  assert.equal(context.pages().length, pagesBeforeOpen);
+  assert.ok(opened.senderTabId != null, "open was routed through a feed tab");
+  assert.equal(await storage(() => chrome.runtime.getManifest().action.default_popup ?? null), null);
+  assert.equal(await options.getAttribute("#follow-author", "href"), "https://x.com/intent/follow?screen_name=wquguru");
+  assert.match(await options.textContent("#follow-author"), /@wquguru/);
+  assert.equal(await options.isVisible("#links-empty"), true);
+  await options.fill('#link-form [name="url"]', "javascript:alert(1)");
+  await options.click('#link-form [type="submit"]');
+  await options.waitForSelector('#toast[data-show="true"]');
+  assert.equal(await options.locator(".link-item").count(), 0);
+  await options.fill('#link-form [name="title"]', "");
+  await options.fill('#link-form [name="url"]', "x-downloader.com");
+  await options.click('#link-form [type="submit"]');
+  await options.waitForSelector(".link-item");
+  await options.reload();
+  await options.waitForSelector(".link-item");
+  const quick = await options.evaluate(() => {
+    const a = document.querySelector(".link-item a");
+    return { href: a.getAttribute("href"), rel: a.rel, target: a.target, policy: a.referrerPolicy, name: a.querySelector(".name").textContent };
+  });
+  assert.deepEqual(quick, { href: "https://x-downloader.com/", rel: "noopener noreferrer", target: "_blank", policy: "no-referrer", name: "x-downloader.com" });
+  assert.deepEqual(await storage(() => chrome.storage.local.get("links").then((r) => r.links)), [{ title: "x-downloader.com", url: "https://x-downloader.com/" }]);
+  await options.click(".link-item .remove");
+  await options.waitForSelector("#links-empty:not([hidden])");
+  assert.deepEqual(await storage(() => chrome.storage.local.get("links").then((r) => r.links)), []);
+  step("quick links: only https is accepted, saved locally, opened without referrer, removable");
+  step("options page opens the current grok conversation through the background, reusing its tab");
   console.log("e2e passed");
 } finally {
   await context.close();

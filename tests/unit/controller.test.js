@@ -290,6 +290,33 @@ describe("controller", () => {
     expect(fakes.storage.data.pending).toBeUndefined();
   });
 
+  it("opens grok from the options page beside the most recent feed tab in that window", async () => {
+    fakes.tabs.byId.set(2, { id: 2, windowId: 1, index: 1, url: "https://x.com/alice", lastAccessed: 50 });
+    fakes.tabs.byId.set(3, { id: 3, windowId: 1, index: 2, url: "https://x.com/i/grok", lastAccessed: 90 });
+    fakes.tabs.byId.set(4, { id: 4, windowId: 2, index: 0, url: "https://x.com/bob", lastAccessed: 99 });
+    fakes.tabs.query = vi.fn(async ({ windowId }) => [...fakes.tabs.byId.values()].filter((t) => t.url?.startsWith("https://x.com/") && t.windowId === windowId));
+    const optionsTab = { id: 9, windowId: 1, url: `${ORIGIN}options.html` };
+    const result = await controller.handleMessage({ type: "xreader:open" }, { ...OPTIONS, tab: optionsTab });
+    expect(fakes.tabs.query).toHaveBeenCalledWith({ url: "https://x.com/*", windowId: 1 });
+    expect(fakes.tabs.update).toHaveBeenCalledWith(2, { active: true });
+    expect(result).toMatchObject({ mode: "popup", reused: false });
+    expect(fakes.storage.data.trace.find((e) => e.event === "open")).toMatchObject({ senderTabId: 2, target: GROK_HOME });
+    expect(fakes.storage.data.pending).toBeUndefined();
+  });
+
+  it("opens a docked popup from the options page when no feed tab is open", async () => {
+    fakes.tabs.query = vi.fn(async () => []);
+    await controller.handleMessage({ type: "xreader:open" }, { ...OPTIONS, tab: { id: 9, windowId: 1 } });
+    expect(fakes.windows.get).toHaveBeenCalledWith(1);
+    expect(fakes.windows.create).toHaveBeenCalledWith(expect.objectContaining({ url: GROK_HOME, type: "popup", left: 1120 }));
+  });
+
+  it("refuses open requests from content scripts", async () => {
+    fakes.tabs.query = vi.fn(async () => []);
+    expect(await controller.handleMessage({ type: "xreader:open" }, { url: "https://x.com/home", tab: SENDER })).toBeNull();
+    expect(fakes.windows.create).not.toHaveBeenCalled();
+  });
+
   it("counts asks per session, carrying asks made before grok assigned a conversation", async () => {
     const { tabId } = await askLater(STATUS, SENDER);
     await askLater("https://x.com/bob/status/222", SENDER);

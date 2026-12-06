@@ -16,6 +16,7 @@ import {
   shortDate,
 } from "./lib/options-view.js";
 import { avatarAt, fitBubbles, packBubbles } from "./lib/stats.js";
+import { addLink, linkInitial, normalizeLinks, removeLink } from "./lib/links.js";
 
 const form = document.getElementById("settings");
 const fields = Object.keys(DEFAULT_SETTINGS);
@@ -25,6 +26,7 @@ let session = null;
 let stats = null;
 let toastTimer = null;
 let saveTimer = null;
+let links = [];
 
 function toast(text) {
   const el = $("toast");
@@ -81,9 +83,7 @@ function renderStatus() {
   $("status-detail").textContent = view.detail;
   $("meter-fill").style.width = `${Math.round(view.progress * 100)}%`;
   $("meter").setAttribute("aria-valuenow", String(Math.round(view.progress * 100)));
-  const open = $("open-session");
-  open.hidden = !view.url;
-  if (view.url) open.href = view.url;
+  $("open-session").textContent = view.url ? "打开当前会话" : "打开 Grok";
 }
 
 function el(tag, props = {}, children = []) {
@@ -108,6 +108,36 @@ function avatarNode(author, size) {
     holder.append(img);
   }
   return holder;
+}
+
+function renderLinks() {
+  $("links-empty").hidden = links.length > 0;
+  $("link-list").replaceChildren(
+    ...links.map((link) => {
+      const initial = el("span", { className: "initial", textContent: linkInitial(link) });
+      initial.style.background = colorFor(link.title);
+      const anchor = el("a", { href: link.url, target: "_blank", rel: "noopener noreferrer", referrerPolicy: "no-referrer", title: link.url }, [
+        initial,
+        el("span", { className: "name", textContent: link.title }),
+      ]);
+      const remove = el("button", { type: "button", className: "remove", textContent: "×", ariaLabel: `删除 ${link.title}` });
+      remove.addEventListener("click", () => saveLinks(removeLink(links, link.url), "已删除"));
+      return el("li", { className: "link-item" }, [anchor, remove]);
+    }),
+  );
+}
+
+async function saveLinks(next, message) {
+  links = next;
+  await chrome.storage.local.set({ links });
+  renderLinks();
+  toast(message);
+}
+
+async function loadLinks() {
+  const stored = await chrome.storage.local.get("links");
+  links = normalizeLinks(stored.links);
+  renderLinks();
 }
 
 function renderBars() {
@@ -264,6 +294,20 @@ $("reset").addEventListener("click", async () => {
   toast("下次提问将开启新会话");
 });
 
+$("open-session").addEventListener("click", async () => {
+  const result = await chrome.runtime.sendMessage({ type: "xreader:open" }).catch((error) => ({ error: String(error?.message ?? error) }));
+  if (result?.error) toast(`打开失败：${result.error}`);
+});
+
+$("link-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const linkForm = event.currentTarget;
+  const result = addLink(links, { title: linkForm.elements.title.value, url: linkForm.elements.url.value });
+  if (result.error) return toast(result.error);
+  linkForm.reset();
+  await saveLinks(result.links, "已添加");
+});
+
 $("clear-stats").addEventListener("click", async () => {
   if (!confirm("清空全部统计？设置和会话不受影响。")) return;
   stats = await chrome.runtime.sendMessage({ type: "xreader:clear-stats" });
@@ -281,9 +325,15 @@ $("copy-diagnostics").addEventListener("click", async (event) => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && (changes.session || changes.trace || changes.grok || changes.stats)) refresh();
+  if (area === "local" && changes.links) {
+    links = normalizeLinks(changes.links.newValue);
+    renderLinks();
+  }
 });
 
 $("version").textContent = `v${chrome.runtime.getManifest().version}`;
+$("follow-author").textContent = chrome.i18n.getMessage("followAuthor") || $("follow-author").textContent;
 setInterval(renderStatus, 30 * 1000);
 showTab();
 refresh({ withForm: true });
+loadLinks();
