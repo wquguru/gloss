@@ -39,6 +39,10 @@ const context = await chromium.launchPersistentContext(profile, {
 });
 
 const step = (name) => console.log(`ok - ${name}`);
+const composer = '[contenteditable="true"]';
+const textOf = (page) => page.evaluate((sel) => document.querySelector(sel)?.innerText ?? "", composer);
+const waitText = (page, needle = "") =>
+  page.waitForFunction(([sel, n]) => (document.querySelector(sel)?.innerText ?? "").includes(n) && document.querySelector(sel).innerText.trim(), [composer, needle]);
 
 try {
   let worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
@@ -65,10 +69,11 @@ try {
   const popupPromise = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   let popup = await popupPromise;
-  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
+  await waitText(popup);
   assert.equal(new URL(popup.url()).pathname, "/i/grok");
-  assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  assert.equal((await textOf(popup)).replace(/\n+/g, "\n").trim(), "理解https://x.com/alice/status/111");
   assert.equal(await popup.evaluate(() => window.__submitted), 0);
+  assert.ok((await popup.evaluate(() => window.__inputs)) > 0, "editor should receive input events");
   step("first click opens grok and fills prompt without sending");
 
   const feedSplit = await splitOf("/home");
@@ -84,11 +89,11 @@ try {
 
   const pagesBefore = context.pages().length;
   await feed.locator(".xreader-ask").nth(1).click();
-  await popup.waitForFunction(() => document.querySelector("textarea").value.includes("bob"));
+  await waitText(popup, "bob");
   assert.equal(context.pages().length, pagesBefore);
   assert.equal(new URL(popup.url()).pathname, "/i/grok/c/conv-1");
   assert.equal(
-    await popup.inputValue("textarea"),
+    (await textOf(popup)).replace(/\n+/g, "\n").trim(),
     "理解https://x.com/alice/status/111\n理解https://x.com/bob/status/222",
   );
   step("second click reuses the same split tab and conversation");
@@ -115,15 +120,15 @@ try {
   const movedAfterReload = context.waitForEvent("page");
   await otherFeed.locator(".xreader-ask").nth(1).click();
   const popupAfterMove = await movedAfterReload;
-  await popupAfterMove.waitForFunction(() => document.querySelector("textarea")?.value);
+  await waitText(popupAfterMove);
   assert.equal(new URL(popupAfterMove.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
-  assert.equal(await popupAfterMove.inputValue("textarea"), "理解https://x.com/bob/status/222");
+  assert.equal((await textOf(popupAfterMove)).replace(/\n+/g, "\n").trim(), "理解https://x.com/bob/status/222");
   step("clicking from another tab keeps the same grok conversation");
 
   const backHome = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   popup = await backHome;
-  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
+  await waitText(popup);
   assert.equal(new URL(popup.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
   await otherFeed.close();
   step("grok returns to the first feed tab with the same conversation");
@@ -134,8 +139,8 @@ try {
   const navigated = popup.waitForURL((url) => url.pathname === "/i/grok");
   await feed.locator(".xreader-ask").first().click();
   await navigated;
-  await popup.waitForFunction(() => document.querySelector("textarea")?.value);
-  assert.equal(await popup.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  await waitText(popup);
+  assert.equal((await textOf(popup)).replace(/\n+/g, "\n").trim(), "理解https://x.com/alice/status/111");
   await popup.waitForSelector(".xreader-toast");
   assert.match(await popup.textContent(".xreader-toast"), /12 小时/);
   step("expired session rotates to a new grok conversation with a notice");
@@ -150,8 +155,8 @@ try {
   step("custom label applied after reload");
 
   await feed.locator(".xreader-ask").nth(1).click();
-  await popup.waitForFunction(() => document.querySelector("textarea").value.includes("解释："));
-  assert.match(await popup.inputValue("textarea"), /解释：https:\/\/x\.com\/bob\/status\/222$/);
+  await waitText(popup, "解释：");
+  assert.match((await textOf(popup)).replace(/\n+/g, "\n").trim(), /解释：https:\/\/x\.com\/bob\/status\/222$/);
   step("custom prompt template used");
 
   const feed2 = await context.newPage();
@@ -162,8 +167,8 @@ try {
   await feed2.locator(".xreader-ask").first().click();
   const grok2 = await moved;
   await oldClosed;
-  await grok2.waitForFunction(() => document.querySelector("textarea")?.value);
-  assert.equal(await grok2.inputValue("textarea"), "解释：https://x.com/alice/status/111");
+  await waitText(grok2);
+  assert.equal((await textOf(grok2)).replace(/\n+/g, "\n").trim(), "解释：https://x.com/alice/status/111");
   const exploreSplit = await splitOf("/explore");
   assert.ok(exploreSplit > 0);
   const grok2Id = (await grokState()).tabId;
@@ -175,8 +180,8 @@ try {
   const reopened = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   const popup2 = await reopened;
-  await popup2.waitForFunction(() => document.querySelector("textarea")?.value);
-  assert.equal(await popup2.inputValue("textarea"), "理解https://x.com/alice/status/111");
+  await waitText(popup2);
+  assert.equal((await textOf(popup2)).replace(/\n+/g, "\n").trim(), "理解https://x.com/alice/status/111");
   const { windowId } = await grokState();
   assert.equal(await storage((id) => chrome.windows.get(id).then((w) => w.type), windowId), "popup");
   step("popup display mode opens a separate docked window");

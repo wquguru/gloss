@@ -2,11 +2,13 @@
 <html>
   <body>
     <main>
-      <form id="composer"><textarea placeholder="Ask anything"></textarea></form>
+      <div contenteditable="true" aria-label="Ask anything" class="text-body text-primary"></div>
+      <input type="file" />
     </main>
     <script>
       window.__submitted = 0;
-      document.getElementById("composer").addEventListener("submit", function (e) { e.preventDefault(); window.__submitted += 1; });
+      window.__inputs = 0;
+      document.querySelector("[contenteditable]").addEventListener("input", function () { window.__inputs += 1; });
     </script>
   </body>
 </html>

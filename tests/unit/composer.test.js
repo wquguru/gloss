@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fillComposer, findComposer, waitFor } from "../../src/lib/composer.js";
+import { composerText, fillComposer, findComposer, waitFor } from "../../src/lib/composer.js";
 
 describe("findComposer", () => {
   it("prefers the textarea inside main", () => {
@@ -43,5 +43,65 @@ describe("waitFor", () => {
   });
   it("resolves null on timeout", async () => {
     await expect(waitFor(() => null, { timeout: 5, interval: 1 })).resolves.toBeNull();
+  });
+});
+
+describe("contenteditable composer (x.com grok 2026-12)", () => {
+  const grokMarkup =
+    '<main><div contenteditable="true" aria-label="Ask anything" class="text-body"></div><input type="file"></main>';
+
+  it("finds the labelled editable div when there is no textarea", () => {
+    document.body.innerHTML = '<div contenteditable="true" aria-label="search"></div>' + grokMarkup;
+    expect(findComposer(document).getAttribute("aria-label")).toBe("Ask anything");
+  });
+
+  it("uses execCommand insertText when the browser supports it", () => {
+    document.body.innerHTML = grokMarkup;
+    const el = findComposer(document);
+    const calls = [];
+    document.execCommand = vi.fn((command, _ui, value) => {
+      calls.push(command);
+      if (command === "insertText") el.append(value);
+      return true;
+    });
+    expect(fillComposer(el, "理解https://x.com/a/status/1")).toBe("理解https://x.com/a/status/1");
+    expect(calls).toEqual(["insertText"]);
+    delete document.execCommand;
+  });
+
+  it("separates an existing draft with a new paragraph", () => {
+    document.body.innerHTML = grokMarkup;
+    const el = findComposer(document);
+    el.textContent = "草稿";
+    const calls = [];
+    document.execCommand = vi.fn((command, _ui, value) => {
+      calls.push(command);
+      if (command === "insertText") el.append(value);
+      return true;
+    });
+    fillComposer(el, "new");
+    expect(calls).toEqual(["insertParagraph", "insertText"]);
+    delete document.execCommand;
+  });
+
+  it("lets an editor framework handle beforeinput when execCommand is unavailable", () => {
+    document.body.innerHTML = grokMarkup;
+    const el = findComposer(document);
+    el.addEventListener("beforeinput", (event) => {
+      event.preventDefault();
+      el.textContent += event.data;
+    });
+    expect(fillComposer(el, "hello")).toBe("hello");
+  });
+
+  it("falls back to setting text and firing input", () => {
+    document.body.innerHTML = grokMarkup;
+    const el = findComposer(document);
+    el.textContent = "draft ";
+    const onInput = vi.fn();
+    el.addEventListener("input", onInput);
+    expect(fillComposer(el, "hello")).toBe("draft\nhello");
+    expect(onInput).toHaveBeenCalledTimes(1);
+    expect(composerText(el)).toBe("draft\nhello");
   });
 });
