@@ -72,7 +72,15 @@ export function findStatusUrl(article, pageUrl = null) {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const ICON_PATHS = ["M9 18h6", "M10 22h4", "M12 2a7 7 0 0 0-4 12.74V16h8v-1.26A7 7 0 0 0 12 2z"];
+const ICON_PATHS = [
+  "M4.5 14a7.5 7.5 0 0 1 15 0",
+  "M3 14h18v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  "M7.4 10.6a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0",
+  "M12.8 10.6a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0",
+  "M9.8 11.2v.01",
+  "M15.2 11.2v.01",
+  "M7 18h7",
+];
 
 export function findGrokButton(article) {
   const icon = [...article.querySelectorAll('svg[data-icon="icon-logo-grok"]')].find((svg) => !isNested(svg, article));

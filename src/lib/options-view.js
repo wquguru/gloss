@@ -33,7 +33,7 @@ export function conversationLabel(url) {
 
 export function sessionView(session, rotateHours, now) {
   if (!session) {
-    return { state: "none", title: "还没有会话", detail: "点帖子右上角的灯泡按钮，开始今天的第一次提问", progress: 0, url: null };
+    return { state: "none", title: "还没有会话", detail: "点帖子右上角的偷看小人，开始今天的第一次提问", progress: 0, url: null };
   }
   if (!session.conversationUrl) {
     return { state: "pending", title: "等待新会话", detail: "在 Grok 里发出第一条消息后开始计时", progress: 0, url: null };
