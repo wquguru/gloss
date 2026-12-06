@@ -41,6 +41,10 @@ export function sanitizeAvatar(url) {
   return AVATAR_PATTERN.test(sized) ? sized : null;
 }
 
+function own(record, key) {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
 function emptyDay() {
   return { count: 0, sessions: 0, hours: Array(24).fill(0), authors: {} };
 }
@@ -62,9 +66,9 @@ export function recordAsk(stats, { now, handle = null, avatar = null }) {
   const authors = { ...day.authors };
   const people = { ...base.people };
   if (handle) {
-    authors[handle] = (authors[handle] ?? 0) + 1;
+    authors[handle] = (own(authors, handle) ?? 0) + 1;
     const clean = sanitizeAvatar(avatar);
-    people[handle] = { avatar: clean ?? people[handle]?.avatar ?? null, last: now };
+    people[handle] = { avatar: clean ?? own(people, handle)?.avatar ?? null, last: now };
   }
   return prune(
     { ...base, total: base.total + 1, days: { ...base.days, [key]: { ...day, count: day.count + 1, hours, authors } }, people },
@@ -150,10 +154,10 @@ export function summarize(raw, now) {
     });
     if (!recent.has(key)) continue;
     sessions30 += day.sessions ?? 0;
-    for (const [handle, n] of Object.entries(day.authors ?? {})) authors[handle] = (authors[handle] ?? 0) + n;
+    for (const [handle, n] of Object.entries(day.authors ?? {})) authors[handle] = (own(authors, handle) ?? 0) + n;
   }
   const topAuthors = Object.entries(authors)
-    .map(([handle, count]) => ({ handle, count, avatar: stats.people[handle]?.avatar ?? null, last: stats.people[handle]?.last ?? null }))
+    .map(([handle, count]) => ({ handle, count, avatar: own(stats.people, handle)?.avatar ?? null, last: own(stats.people, handle)?.last ?? null }))
     .sort((a, b) => b.count - a.count || (b.last ?? 0) - (a.last ?? 0) || a.handle.localeCompare(b.handle))
     .slice(0, TOP_AUTHORS);
   return {

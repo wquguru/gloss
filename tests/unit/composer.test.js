@@ -2,37 +2,65 @@ import { describe, expect, it, vi } from "vitest";
 import { composerText, fillComposer, findComposer, isGrokPage, waitFor } from "../../src/lib/composer.js";
 
 describe("findComposer", () => {
-  it("prefers the textarea inside main", () => {
-    document.body.innerHTML = '<textarea id="a"></textarea><main><textarea id="b"></textarea></main>';
+  it("prefers a labelled textarea inside main", () => {
+    document.body.innerHTML =
+      '<textarea id="a" aria-label="Ask Grok"></textarea><main><textarea id="b" placeholder="Ask anything"></textarea></main>';
     expect(findComposer(document).id).toBe("b");
   });
-  it("falls back to any textarea or null", () => {
-    document.body.innerHTML = '<textarea id="a" placeholder="Ask Grok"></textarea>';
-    expect(findComposer(document).id).toBe("a");
+  it("returns null without a composer", () => {
     document.body.innerHTML = "";
+    expect(findComposer(document)).toBeNull();
+  });
+  it("never picks an unlabelled textarea", () => {
+    document.body.innerHTML = '<main><textarea id="search"></textarea></main>';
     expect(findComposer(document)).toBeNull();
   });
 });
 
-describe("fillComposer", () => {
-  it("sets the value through the native setter and fires input without submitting", () => {
-    document.body.innerHTML = '<form><textarea></textarea></form>';
+describe("fillComposer on a textarea", () => {
+  function fakeInsert(el) {
+    const calls = [];
+    document.execCommand = vi.fn((command, _ui, value) => {
+      calls.push([command, value]);
+      if (command === "insertText") el.value += value;
+      return true;
+    });
+    return calls;
+  }
+
+  it("fills through execCommand insertText only, never a synthetic input event", () => {
+    document.body.innerHTML = '<form><textarea aria-label="Ask Grok"></textarea></form>';
     const el = document.querySelector("textarea");
     const onInput = vi.fn();
     const onSubmit = vi.fn();
     el.addEventListener("input", onInput);
     document.querySelector("form").addEventListener("submit", onSubmit);
+    const calls = fakeInsert(el);
     expect(fillComposer(el, "理解https://x.com/a/status/1")).toBe("理解https://x.com/a/status/1");
-    expect(el.value).toBe("理解https://x.com/a/status/1");
-    expect(onInput).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([["insertText", "理解https://x.com/a/status/1"]]);
+    expect(onInput).not.toHaveBeenCalled();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(el);
+    delete document.execCommand;
   });
   it("appends to an existing draft instead of replacing it", () => {
-    document.body.innerHTML = "<textarea></textarea>";
+    document.body.innerHTML = '<textarea aria-label="Ask Grok"></textarea>';
     const el = document.querySelector("textarea");
-    el.value = "我的草稿  ";
+    el.value = "我的草稿";
+    fakeInsert(el);
     expect(fillComposer(el, "new")).toBe("我的草稿\nnew");
+    delete document.execCommand;
+  });
+  it("leaves the textarea untouched when execCommand fails", () => {
+    document.body.innerHTML = '<textarea aria-label="Ask Grok"></textarea>';
+    const el = document.querySelector("textarea");
+    const onInput = vi.fn();
+    el.addEventListener("input", onInput);
+    document.execCommand = vi.fn(() => false);
+    expect(fillComposer(el, "hello")).toBeNull();
+    expect(el.value).toBe("");
+    expect(onInput).not.toHaveBeenCalled();
+    delete document.execCommand;
   });
 });
 
@@ -118,6 +146,7 @@ describe("composer safety", () => {
     expect(isGrokPage("https://x.com/i/grokker")).toBe(false);
     expect(isGrokPage("https://x.com/home")).toBe(false);
     expect(isGrokPage("https://evil.com/i/grok")).toBe(false);
+    expect(isGrokPage("http://x.com/i/grok")).toBe(false);
     expect(isGrokPage("nope")).toBe(false);
   });
 });

@@ -34,6 +34,25 @@ describe("sanitizeAvatar", () => {
 });
 
 describe("recordAsk / summarize", () => {
+  it("counts handles that collide with Object.prototype names as numbers", () => {
+    const stats = JSON.parse(
+      JSON.stringify(
+        asks([
+          [at(2026, 12, 6, 9), "constructor", null],
+          [at(2026, 12, 6, 10), "constructor", null],
+          [at(2026, 12, 6, 11), "toString", null],
+        ]),
+      ),
+    );
+    expect(stats.days["2026-12-06"].authors).toEqual({ constructor: 2, toString: 1 });
+    expect(stats.people.constructor).toMatchObject({ avatar: null });
+    const s = summarize(stats, at(2026, 12, 6, 12));
+    expect(s.topAuthors.map((a) => [a.handle, a.count, a.avatar])).toEqual([
+      ["constructor", 2, null],
+      ["toString", 1, null],
+    ]);
+  });
+
   it("counts today, yesterday, week, total and hours", () => {
     const stats = asks([
       [at(2026, 12, 6, 23), "gm365", AVATAR],

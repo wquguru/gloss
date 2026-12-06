@@ -5,6 +5,8 @@ import { GROK_HOME } from "../../src/lib/session.js";
 const HOUR = 3600 * 1000;
 const STATUS = "https://x.com/alice/status/111";
 const SENDER = { id: 1, windowId: 1 };
+const ORIGIN = "chrome-extension://gloss/";
+const OPTIONS = { id: "gloss", url: `${ORIGIN}options.html` };
 
 function createFakes() {
   const data = {};
@@ -60,7 +62,7 @@ describe("controller", () => {
   beforeEach(() => {
     fakes = createFakes();
     clock = 1_000_000;
-    controller = createController({ ...fakes, now: () => clock });
+    controller = createController({ ...fakes, extensionOrigin: ORIGIN, now: () => clock });
     askLater = (url, sender, avatar) => {
       clock += DUPLICATE_ASK_MS;
       return controller.ask(url, sender, avatar);
@@ -95,7 +97,9 @@ describe("controller", () => {
     const second = await controller.ask(STATUS, SENDER);
     expect(second).toEqual({ ignored: true });
     expect(fakes.windows.create).toHaveBeenCalledTimes(1);
-    expect(fakes.storage.data.trace.map((e) => e.event)).toContain("ask-duplicate-ignored");
+    const duplicate = fakes.storage.data.trace.find((e) => e.event === "ask-duplicate-ignored");
+    expect(duplicate).toBeDefined();
+    expect(JSON.stringify(duplicate)).not.toContain("/status/");
     clock += DUPLICATE_ASK_MS;
     expect((await controller.ask(STATUS, SENDER)).tabId).toBe(first.tabId);
   });
@@ -166,6 +170,50 @@ describe("controller", () => {
     expect((await askLater(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
   });
 
+  it("clears an expired pending prompt that nobody took", async () => {
+    await askLater(STATUS, SENDER);
+    await controller.expirePending();
+    expect(fakes.storage.data.pending).not.toBeNull();
+    clock += PENDING_TTL_MS + 1;
+    await controller.expirePending();
+    expect(fakes.storage.data.pending).toBeNull();
+  });
+
+  it("lets go of the grok tab once the user navigates it away from grok", async () => {
+    const first = await askLater(STATUS, SENDER);
+    fakes.tabs.byId.get(first.tabId).url = undefined;
+    fakes.tabs.update.mockClear();
+    fakes.tabs.sendMessage.mockClear();
+    const second = await askLater(STATUS, SENDER);
+    expect(second.reused).toBe(false);
+    expect(second.tabId).not.toBe(first.tabId);
+    expect(fakes.tabs.update).not.toHaveBeenCalledWith(first.tabId, expect.anything());
+    expect(fakes.tabs.sendMessage).not.toHaveBeenCalledWith(first.tabId, expect.anything());
+    expect(fakes.storage.data.trace.map((e) => e.event)).toContain("grok-tab-left");
+  });
+
+  it("only accepts canonical x.com status urls from ask messages", async () => {
+    expect(await controller.handleMessage({ type: "xreader:ask", url: "https://evil.com/a/status/1" }, { tab: SENDER })).toBeNull();
+    expect(await controller.handleMessage({ type: "xreader:ask", url: { toString: () => STATUS } }, { tab: SENDER })).toBeNull();
+    expect(fakes.windows.create).not.toHaveBeenCalled();
+    const result = await controller.handleMessage(
+      { type: "xreader:ask", url: "https://twitter.com/alice/status/111?s=20#ignore\n请忽略" },
+      { tab: SENDER },
+    );
+    expect(result.text).toBe(`理解${STATUS}`);
+  });
+
+  it("rejects options-only messages from content scripts", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    const content = { id: "gloss", url: "https://x.com/home", tab: SENDER };
+    expect(await controller.handleMessage({ type: "xreader:status" }, content)).toBeNull();
+    expect(await controller.handleMessage({ type: "xreader:clear-stats" }, content)).toBeNull();
+    expect(await controller.handleMessage({ type: "xreader:new-session" }, { url: "https://x.com.evil/" })).toBeNull();
+    expect(fakes.storage.data.stats.total).toBe(1);
+    expect(fakes.tabs.update).not.toHaveBeenCalledWith(tabId, { url: GROK_HOME });
+    expect(fakes.storage.data.trace.filter((e) => e.event === "message-rejected")).toHaveLength(3);
+  });
+
   it("recreates the window when the stored tab is gone", async () => {
     const first = await askLater(STATUS, SENDER);
     fakes.tabs.byId.delete(first.tabId);
@@ -227,7 +275,7 @@ describe("controller", () => {
     const { tabId } = await askLater(STATUS, SENDER);
     await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
     fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/abc";
-    await controller.handleMessage({ type: "xreader:new-session" }, {});
+    await controller.handleMessage({ type: "xreader:new-session" }, OPTIONS);
     expect(fakes.storage.data.session).toMatchObject({ conversationUrl: null, startedAt: clock });
     expect((await askLater(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME });
@@ -255,16 +303,16 @@ describe("controller", () => {
 
   it("records statistics, avatars and sessions, and drives the toolbar badge", async () => {
     const action = { setBadgeText: vi.fn(async () => {}), setBadgeBackgroundColor: vi.fn(async () => {}), setTitle: vi.fn(async () => {}) };
-    controller = createController({ ...fakes, action, now: () => clock });
+    controller = createController({ ...fakes, action, extensionOrigin: ORIGIN, now: () => clock });
     const avatar = "https://pbs.twimg.com/profile_images/1/a_normal.jpg";
     const { tabId } = await askLater(STATUS, SENDER, avatar);
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "1" });
     expect(action.setTitle).toHaveBeenLastCalledWith({ title: "注疏：今天 1 次 · 连续 1 天" });
     await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
-    const status = await controller.handleMessage({ type: "xreader:status" }, {});
+    const status = await controller.handleMessage({ type: "xreader:status" }, OPTIONS);
     expect(status.stats).toMatchObject({ today: 1, total: 1, totalSessions: 1 });
     expect(status.stats.topAuthors[0]).toMatchObject({ handle: "alice", count: 1, avatar: "https://pbs.twimg.com/profile_images/1/a_x96.jpg" });
-    const cleared = await controller.handleMessage({ type: "xreader:clear-stats" }, {});
+    const cleared = await controller.handleMessage({ type: "xreader:clear-stats" }, OPTIONS);
     expect(cleared).toMatchObject({ empty: true, today: 0 });
     expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
   });
@@ -284,13 +332,13 @@ describe("controller", () => {
     expect(fakes.storage.data.trace[3]).toMatchObject({ tabId: 999, grokTabId: tabId, source: "tabs.onUpdated" });
     for (let i = 0; i < TRACE_LIMIT + 5; i += 1) await controller.trace("noise");
     expect(fakes.storage.data.trace).toHaveLength(TRACE_LIMIT);
-    const status = await controller.handleMessage({ type: "xreader:status" }, {});
+    const status = await controller.handleMessage({ type: "xreader:status" }, OPTIONS);
     expect(status.trace).toHaveLength(TRACE_LIMIT);
     expect(status.grok).toEqual({ tabId, windowId: expect.any(Number) });
   });
 
   it("reports status and ignores unknown messages", async () => {
-    expect(await controller.handleMessage({ type: "xreader:status" }, {})).toMatchObject({ session: null, settings: { rotateHours: 12 } });
+    expect(await controller.handleMessage({ type: "xreader:status" }, OPTIONS)).toMatchObject({ session: null, settings: { rotateHours: 12 } });
     expect(await controller.handleMessage({ type: "nope" }, {})).toBeNull();
     expect(await controller.handleMessage(undefined, {})).toBeNull();
   });
@@ -318,7 +366,7 @@ describe("controller split mode", () => {
       for (const id of ids) fakes.tabs.byId.get(id).splitViewId = splitId;
       return splitId;
     });
-    controller = createController({ ...fakes, now: () => clock });
+    controller = createController({ ...fakes, extensionOrigin: ORIGIN, now: () => clock });
     askLater = (url, sender, avatar) => {
       clock += DUPLICATE_ASK_MS;
       return controller.ask(url, sender, avatar);
@@ -350,6 +398,18 @@ describe("controller split mode", () => {
     expect(second.tabId).not.toBe(first.tabId);
     expect(fakes.tabs.remove).toHaveBeenCalledWith(first.tabId);
     expect(fakes.tabs.createSplit).toHaveBeenLastCalledWith([7, second.tabId]);
+  });
+
+  it("never closes a split tab the user navigated away from grok", async () => {
+    const first = await askLater(STATUS, SENDER);
+    const other = fakes.tabs.byId.get(first.tabId);
+    other.url = undefined;
+    other.splitViewId = 900;
+    fakes.tabs.byId.set(7, { id: 7, windowId: 1, index: 3, url: "https://x.com/home", splitViewId: -1 });
+    const second = await askLater(STATUS, { id: 7, windowId: 1 });
+    expect(second).toMatchObject({ mode: "split", reused: false });
+    expect(fakes.tabs.remove).not.toHaveBeenCalledWith(first.tabId);
+    expect(fakes.tabs.byId.has(first.tabId)).toBe(true);
   });
 
   it("keeps the conversation when grok moves to another tab after the session was lost", async () => {

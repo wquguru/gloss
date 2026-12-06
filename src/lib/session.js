@@ -1,6 +1,19 @@
 export const GROK_HOME = "https://x.com/i/grok";
 const HOUR = 3600 * 1000;
 
+function isXOrigin(url) {
+  return url.protocol === "https:" && url.hostname === "x.com";
+}
+
+export function isGrokPage(href) {
+  try {
+    const url = new URL(href);
+    return isXOrigin(url) && /^\/i\/grok(\/|$)/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function conversationIdFrom(href) {
   let url;
   try {
@@ -8,7 +21,7 @@ export function conversationIdFrom(href) {
   } catch {
     return null;
   }
-  if (url.hostname !== "x.com") return null;
+  if (!isXOrigin(url)) return null;
   const match = url.pathname.match(/^\/i\/grok\/c\/([\w-]+)/);
   if (match) return match[1];
   if (url.pathname.startsWith("/i/grok")) return url.searchParams.get("conversation");
@@ -18,7 +31,7 @@ export function conversationIdFrom(href) {
 export function isGrokHome(href) {
   try {
     const url = new URL(href);
-    return url.hostname === "x.com" && /^\/i\/grok\/?$/.test(url.pathname) && !conversationIdFrom(href);
+    return isXOrigin(url) && /^\/i\/grok\/?$/.test(url.pathname) && !conversationIdFrom(href);
   } catch {
     return false;
   }

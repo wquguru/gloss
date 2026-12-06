@@ -9,7 +9,7 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 - Never embed x.com in an iframe and never strip `X-Frame-Options` / CSP headers (no `declarativeNetRequest` header rules).
 - Never submit to Grok automatically. The extension only fills the composer; sending is always a human action.
 - Never dispatch synthetic input/beforeinput events or set editor text directly (they carry `isTrusted: false`). Fill only via `execCommand("insertText")`; if that fails, copy to clipboard and tell the user to paste.
-- Only fill on `x.com/i/grok*` pages, and only into a composer labelled like "Ask anything"/Grok; never a post or reply composer.
+- Only fill on `https://x.com/i/grok*` pages, and only into a composer (textarea or contenteditable) labelled like "Ask anything"/Grok; never a post, reply or unlabelled field.
 - `ask` / `open` are serialized and an identical ask within `DUPLICATE_ASK_MS` (2 s) is ignored, so double clicks never open extra tabs or reload pages.
 - No scheduled, batched or background requests to x.com, no scraping, no posting, liking or following.
 - Grok runs in a normal top-level tab (split view) or popup window so first-party cookies and storage work unchanged.
@@ -41,13 +41,15 @@ Keep logic in `src/lib/` as pure, dependency-injected modules with unit tests. E
 
 | type | from | effect |
 | --- | --- | --- |
-| `xreader:ask` `{url, avatar}` | x.js | plan session, store `pending`, split / open / navigate / notify the Grok tab |
+| `xreader:ask` `{url, avatar}` | x.js | re-parsed into a canonical `https://x.com/<user>/status/<id>` (anything else is dropped), then plan session, store `pending`, split / open / navigate / notify the Grok tab |
 | `xreader:take` | grok.js | returns and clears `pending` (only for the tracked Grok tab, TTL 2 min) |
 | `xreader:pending` | background → grok.js | prompt is ready, call `take` |
 | `xreader:conversation` `{url}` | grok.js | records the conversation URL and starts its clock |
 | `xreader:new-session` | options | clears the session and sends the Grok tab home |
 | `xreader:status` | options | returns `{session, grok, trace, settings, stats}` (stats is the summary) |
 | `xreader:clear-stats` | options | resets `stats`, refreshes the badge, returns the empty summary |
+
+`new-session`, `status` and `clear-stats` are accepted only when `sender.url` starts with the extension's own origin (`extensionOrigin`); content scripts get `null` and a `message-rejected` trace entry. Expired `pending` is also swept on startup and on the 15-minute alarm. The tracked Grok tab is only used while its URL is an `https://x.com/i/grok*` page; once the user navigates it elsewhere it is forgotten (never navigated back, messaged or closed). Trace entries never contain post URLs.
 
 The background also records conversations from `chrome.tabs.onUpdated` URL changes of the tracked Grok tab, so it keeps working when a content script is orphaned by an extension reload. On install/update, `x.js` / `grok.js` are re-injected into open x.com tabs; each script guards against running twice via `globalThis.__xreaderFeed` / `__xreaderGrok` unless the previous instance is orphaned. If `session` is missing entirely, the Grok tab's current conversation URL is adopted. `session {conversationUrl: null}` means "intentionally fresh" (after rotation or reset) and is never back-filled from the tab. `takePending` is serialized so a prompt is delivered once.
 

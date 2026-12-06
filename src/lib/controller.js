@@ -1,6 +1,6 @@
-import { buildPrompt, parseStatusUrl } from "./tweet.js";
+import { buildPrompt, canonicalStatusUrl, parseStatusUrl } from "./tweet.js";
 import { badgeFor, emptyStats, recordAsk, recordSession, summarize } from "./stats.js";
-import { GROK_HOME, conversationIdFrom, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
+import { GROK_HOME, conversationIdFrom, isGrokPage, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
 import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
 
@@ -9,7 +9,7 @@ export const TRACE_LIMIT = 40;
 export const DUPLICATE_ASK_MS = 2000;
 const SPLIT_NONE = -1;
 
-export function createController({ storage, tabs, windows, action = null, now = () => Date.now() }) {
+export function createController({ storage, tabs, windows, action = null, extensionOrigin = null, now = () => Date.now() }) {
   async function statsSummary() {
     const { stats } = await storage.get("stats");
     return summarize(stats, now());
@@ -53,12 +53,17 @@ export function createController({ storage, tabs, windows, action = null, now = 
   async function grokTab() {
     const { grok } = await storage.get("grok");
     if (!grok) return null;
+    let tab;
     try {
-      return await tabs.get(grok.tabId);
+      tab = await tabs.get(grok.tabId);
     } catch {
       await storage.set({ grok: null });
       return null;
     }
+    if (isGrokPage(tab.url || tab.pendingUrl)) return tab;
+    await storage.set({ grok: null });
+    await trace("grok-tab-left", { tabId: tab.id });
+    return null;
   }
 
   async function notify(tabId) {
@@ -162,7 +167,7 @@ export function createController({ storage, tabs, windows, action = null, now = 
   function ask(statusUrl, senderTab, avatar = null) {
     return serialized(async () => {
       if (lastAsk.url === statusUrl && now() - lastAsk.at < DUPLICATE_ASK_MS) {
-        await trace("ask-duplicate-ignored", { url: statusUrl });
+        await trace("ask-duplicate-ignored");
         return { ignored: true };
       }
       lastAsk = { url: statusUrl, at: now() };
@@ -211,6 +216,13 @@ export function createController({ storage, tabs, windows, action = null, now = 
     return run;
   }
 
+  async function expirePending() {
+    return (takeQueue = takeQueue.then(async () => {
+      const { pending } = await storage.get("pending");
+      if (pending && now() - pending.createdAt > PENDING_TTL_MS) await storage.set({ pending: null });
+    }).catch(() => null));
+  }
+
   async function onConversation(senderTabId, href, source = "content") {
     const { session, grok } = await storage.get(["session", "grok"]);
     if (!conversationIdFrom(href)) {
@@ -248,10 +260,23 @@ export function createController({ storage, tabs, windows, action = null, now = 
     if (grok?.windowId === windowId) await storage.set({ grok: null });
   }
 
+  function fromExtensionPage(sender) {
+    return Boolean(extensionOrigin) && typeof sender?.url === "string" && sender.url.startsWith(extensionOrigin);
+  }
+
+  const EXTENSION_PAGE_MESSAGES = new Set(["xreader:clear-stats", "xreader:new-session", "xreader:status"]);
+
   async function handleMessage(message, sender) {
+    if (EXTENSION_PAGE_MESSAGES.has(message?.type) && !fromExtensionPage(sender)) {
+      await trace("message-rejected", { type: message.type });
+      return null;
+    }
     switch (message?.type) {
-      case "xreader:ask":
-        return ask(message.url, sender.tab, message.avatar ?? null);
+      case "xreader:ask": {
+        const parsed = typeof message.url === "string" ? parseStatusUrl(message.url) : null;
+        if (!parsed) return null;
+        return ask(canonicalStatusUrl(parsed), sender.tab, typeof message.avatar === "string" ? message.avatar : null);
+      }
       case "xreader:clear-stats":
         await storage.set({ stats: emptyStats(now()) });
         await refreshBadge();
@@ -277,5 +302,5 @@ export function createController({ storage, tabs, windows, action = null, now = 
     }
   }
 
-  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace, refreshBadge };
+  return { ask, open, takePending, expirePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace, refreshBadge };
 }

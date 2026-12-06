@@ -5,13 +5,19 @@ const controller = createController({
   tabs: chrome.tabs,
   windows: chrome.windows,
   action: chrome.action,
+  extensionOrigin: chrome.runtime.getURL(""),
 });
 
 chrome.alarms.create("xreader-badge", { periodInMinutes: 15 });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "xreader-badge") controller.refreshBadge();
+  if (alarm.name !== "xreader-badge") return;
+  controller.refreshBadge();
+  controller.expirePending();
 });
-chrome.runtime.onStartup.addListener(() => controller.refreshBadge());
+chrome.runtime.onStartup.addListener(() => {
+  controller.refreshBadge();
+  controller.expirePending();
+});
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   controller.handleMessage(message, sender).then(

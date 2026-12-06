@@ -24,6 +24,11 @@ describe("conversationIdFrom", () => {
     expect(conversationIdFrom("https://grok.com/c/abc")).toBeNull();
     expect(conversationIdFrom("not a url")).toBeNull();
   });
+  it("requires https so a downgraded url is never stored or navigated to", () => {
+    expect(conversationIdFrom("http://x.com/i/grok/c/abc")).toBeNull();
+    expect(conversationIdFrom("http://x.com/i/grok?conversation=1")).toBeNull();
+    expect(isGrokHome("http://x.com/i/grok")).toBe(false);
+  });
 });
 
 describe("isGrokHome", () => {
