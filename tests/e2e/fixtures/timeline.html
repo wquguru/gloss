@@ -2,15 +2,24 @@
 <html>
   <body>
     <main>
-      <article data-testid="tweet">
-        <a href="/alice/status/111?s=20"><time>1h</time></a>
-        <p>first post</p>
-        <div role="group"><button>reply</button></div>
+      <article tabindex="0">
+        <a href="/alice"><span>alice</span></a>
+        <div lang="en">first post</div>
+        <div role="group" aria-label="Seek slider"><div role="slider"></div></div>
+        <div role="group" aria-label="19 replies, 13 reposts, 244 likes, 213 bookmarks, 46708 views">
+          <button>reply</button>
+          <a href="/alice/status/111/analytics">46K</a>
+        </div>
       </article>
       <article data-testid="tweet">
         <a href="/bob/status/222"><time>2h</time></a>
         <p>second post</p>
-        <div role="group"><button>reply</button></div>
+        <div role="link"><a href="/quoted/status/999">quoted</a></div>
+        <div role="group" aria-label="1 reply, 2 likes"><button>reply</button></div>
+      </article>
+      <article tabindex="0" id="focal">
+        <div lang="en">focal post without links</div>
+        <div role="group" aria-label="3 replies, 4 likes"><button>reply</button></div>
       </article>
     </main>
   </body>

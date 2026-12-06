@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createController, PENDING_TTL_MS } from "../../src/lib/controller.js";
+import { createController, PENDING_TTL_MS, TRACE_LIMIT } from "../../src/lib/controller.js";
 import { GROK_HOME } from "../../src/lib/session.js";
 
 const HOUR = 3600 * 1000;
@@ -210,6 +210,20 @@ describe("controller", () => {
     expect(fakes.windows.create).toHaveBeenCalledTimes(1);
     expect(fakes.tabs.sendMessage).not.toHaveBeenCalled();
     expect(fakes.storage.data.pending).toBeUndefined();
+  });
+
+  it("keeps a bounded trace of what happened", async () => {
+    const { tabId } = await controller.ask(STATUS, SENDER);
+    await controller.onConversation(999, "https://x.com/i/grok/c/zzz", "tabs.onUpdated");
+    await controller.onConversation(tabId, "https://x.com/i/grok/c/abc", "tabs.onUpdated");
+    const events = fakes.storage.data.trace.map((e) => e.event);
+    expect(events).toEqual(["adopt-skipped", "ask", "shown", "conversation-ignored", "conversation-recorded"]);
+    expect(fakes.storage.data.trace[3]).toMatchObject({ tabId: 999, grokTabId: tabId, source: "tabs.onUpdated" });
+    for (let i = 0; i < TRACE_LIMIT + 5; i += 1) await controller.trace("noise");
+    expect(fakes.storage.data.trace).toHaveLength(TRACE_LIMIT);
+    const status = await controller.handleMessage({ type: "xreader:status" }, {});
+    expect(status.trace).toHaveLength(TRACE_LIMIT);
+    expect(status.grok).toEqual({ tabId, windowId: expect.any(Number) });
   });
 
   it("reports status and ignores unknown messages", async () => {

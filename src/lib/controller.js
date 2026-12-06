@@ -4,9 +4,23 @@ import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
 
 export const PENDING_TTL_MS = 2 * 60 * 1000;
+export const TRACE_LIMIT = 40;
 const SPLIT_NONE = -1;
 
 export function createController({ storage, tabs, windows, now = () => Date.now() }) {
+  let traceQueue = Promise.resolve();
+
+  function trace(event, data = {}) {
+    traceQueue = traceQueue
+      .then(async () => {
+        const { trace: entries = [] } = await storage.get("trace");
+        const next = [...(entries ?? []), { at: now(), event, ...data }].slice(-TRACE_LIMIT);
+        await storage.set({ trace: next });
+      })
+      .catch(() => {});
+    return traceQueue;
+  }
+
   async function loadSettings() {
     const { settings } = await storage.get("settings");
     return normalizeSettings(settings);
@@ -89,7 +103,10 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
   async function show(targetUrl, senderTab, settings, withPrompt) {
     const canSplit = settings.displayMode === "split" && typeof tabs.createSplit === "function" && senderTab?.id != null;
     if (canSplit) {
-      const shown = await showSplit(targetUrl, senderTab, withPrompt).catch(() => null);
+      const shown = await showSplit(targetUrl, senderTab, withPrompt).catch(async (error) => {
+        await trace("split-failed", { error: String(error?.message ?? error) });
+        return null;
+      });
       if (shown) return shown;
     }
     return showPopup(targetUrl, senderTab?.windowId, settings, withPrompt);
@@ -99,9 +116,13 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     const { session } = await storage.get("session");
     if (session) return session;
     const tab = await grokTab();
-    if (!tab || !conversationIdFrom(tab.url)) return session ?? null;
+    if (!tab || !conversationIdFrom(tab.url)) {
+      await trace("adopt-skipped", { tabId: tab?.id ?? null, url: tab?.url ?? null });
+      return session ?? null;
+    }
     const adopted = { conversationUrl: tab.url, startedAt: now() };
     await storage.set({ session: adopted });
+    await trace("adopted", { tabId: tab.id, url: tab.url });
     return adopted;
   }
 
@@ -114,7 +135,9 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
       session: plan.session,
       pending: { text, fresh: plan.fresh, rotateHours: settings.rotateHours, createdAt: now() },
     });
+    await trace("ask", { senderTabId: senderTab?.id ?? null, session: session?.conversationUrl ?? null, target: plan.targetUrl });
     const result = await show(plan.targetUrl, senderTab, settings, true);
+    await trace("shown", { mode: result.mode, tabId: result.tabId, reused: result.reused });
     return { ...result, targetUrl: plan.targetUrl, fresh: plan.fresh, text };
   }
 
@@ -122,6 +145,7 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     const settings = await loadSettings();
     const session = await currentSession();
     const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
+    await trace("open", { senderTabId: senderTab?.id ?? null, target });
     return show(target, senderTab, settings, false);
   }
 
@@ -139,11 +163,21 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     return run;
   }
 
-  async function onConversation(senderTabId, href) {
+  async function onConversation(senderTabId, href, source = "content") {
     const { session, grok } = await storage.get(["session", "grok"]);
-    if (grok?.tabId !== senderTabId) return session ?? null;
+    if (!conversationIdFrom(href)) {
+      if (grok?.tabId === senderTabId) await trace("grok-url", { source, tabId: senderTabId, url: href });
+      return session ?? null;
+    }
+    if (grok?.tabId !== senderTabId) {
+      await trace("conversation-ignored", { source, tabId: senderTabId, grokTabId: grok?.tabId ?? null, url: href });
+      return session ?? null;
+    }
     const next = recordConversation(session, href, now());
-    if (next !== session) await storage.set({ session: next });
+    if (next !== session) {
+      await storage.set({ session: next });
+      await trace("conversation-recorded", { source, tabId: senderTabId, url: href });
+    }
     return next ?? null;
   }
 
@@ -155,7 +189,9 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
 
   async function onTabRemoved(tabId) {
     const { grok } = await storage.get("grok");
-    if (grok?.tabId === tabId) await storage.set({ grok: null });
+    if (grok?.tabId !== tabId) return;
+    await storage.set({ grok: null });
+    await trace("grok-tab-closed", { tabId });
   }
 
   async function onWindowRemoved(windowId) {
@@ -170,17 +206,17 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
       case "xreader:take":
         return takePending(sender.tab?.id);
       case "xreader:conversation":
-        return onConversation(sender.tab?.id, message.url);
+        return onConversation(sender.tab?.id, message.url, "content");
       case "xreader:new-session":
         return newSession();
       case "xreader:status": {
-        const { session } = await storage.get("session");
-        return { session: session ?? null, settings: await loadSettings() };
+        const { session, grok, trace: entries } = await storage.get(["session", "grok", "trace"]);
+        return { session: session ?? null, grok: grok ?? null, trace: entries ?? [], settings: await loadSettings() };
       }
       default:
         return null;
     }
   }
 
-  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage };
+  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace };
 }

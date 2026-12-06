@@ -8,6 +8,7 @@
       label { display: block; margin: 12px 0 4px; font-weight: 600; }
       input, select { width: 100%; box-sizing: border-box; padding: 6px 8px; }
       .hint { color: #666; font-size: 12px; }
+      pre { background: #f5f5f5; padding: 8px; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
       .actions { margin-top: 20px; display: flex; gap: 8px; align-items: center; }
     </style>
   </head>
@@ -36,6 +37,9 @@
       </div>
     </form>
     <p id="session" class="hint"></p>
+    <h2>诊断</h2>
+    <button type="button" id="copy-diagnostics">复制诊断信息</button>
+    <pre id="diagnostics"></pre>
     <script src="options.js"></script>
   </body>
 </html>

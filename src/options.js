@@ -12,12 +12,24 @@ function flash(text) {
   }, 2000);
 }
 
+function describeSession(session) {
+  if (!session) return "当前没有会话记录，下次提问会开新会话";
+  if (!session.conversationUrl) return `会话已重置（${new Date(session.startedAt).toLocaleString()}），等待 Grok 生成新对话`;
+  return `当前会话：${session.conversationUrl}（开始于 ${new Date(session.startedAt).toLocaleString()}）`;
+}
+
+function formatTrace(entries) {
+  return entries
+    .map(({ at, event, ...rest }) => `${new Date(at).toLocaleTimeString()}  ${event}  ${JSON.stringify(rest)}`)
+    .join("\n");
+}
+
 async function render() {
-  const { settings, session } = await chrome.runtime.sendMessage({ type: "xreader:status" });
+  const { settings, session, grok, trace } = await chrome.runtime.sendMessage({ type: "xreader:status" });
   for (const name of fields) form.elements[name].value = settings[name];
-  sessionInfo.textContent = session
-    ? `当前会话：${session.conversationUrl}（开始于 ${new Date(session.startedAt).toLocaleString()}）`
-    : "当前没有会话，下次提问会开新会话";
+  sessionInfo.textContent = describeSession(session);
+  document.getElementById("diagnostics").textContent =
+    `version ${chrome.runtime.getManifest().version}\ngrok ${JSON.stringify(grok)}\nsession ${JSON.stringify(session)}\n\n${formatTrace(trace)}`;
 }
 
 form.addEventListener("submit", async (event) => {
@@ -35,3 +47,8 @@ document.getElementById("reset").addEventListener("click", async () => {
 });
 
 render();
+
+document.getElementById("copy-diagnostics").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(document.getElementById("diagnostics").textContent);
+  flash("诊断信息已复制");
+});

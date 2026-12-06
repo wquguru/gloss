@@ -23,15 +23,16 @@ chrome.windows.onRemoved.addListener((windowId) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.url) controller.onConversation(tabId, changeInfo.url);
+  if (changeInfo.url?.startsWith("https://x.com/i/grok")) controller.onConversation(tabId, changeInfo.url, "tabs.onUpdated");
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   controller.onTabRemoved(tabId);
 });
 
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async (details) => {
   const tabs = await chrome.tabs.query({ url: "https://x.com/*" });
+  controller.trace("installed", { reason: details.reason, version: chrome.runtime.getManifest().version, xTabs: tabs.length });
   for (const tab of tabs) {
     const file = new URL(tab.url).pathname.startsWith("/i/grok") ? "grok.js" : "x.js";
     chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [file] }).catch(() => {});

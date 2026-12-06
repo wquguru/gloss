@@ -15,7 +15,7 @@ function ask(url) {
 }
 
 function scan() {
-  if (label) decorateTweets(document, { label, onAsk: ask });
+  if (label) decorateTweets(document, { label, onAsk: ask, pageUrl: () => location.href });
 }
 
 function applySettings(settings) {

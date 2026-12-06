@@ -48,7 +48,14 @@ try {
   await feed.goto("https://x.com/home");
   await feed.waitForSelector(".xreader-ask");
   assert.equal(await feed.locator(".xreader-ask").count(), 2);
-  step("buttons injected next to each post");
+  step("buttons injected next to each post in redesigned and legacy markup");
+
+  const detail = await context.newPage();
+  await detail.goto("https://x.com/carol/status/333");
+  await detail.waitForFunction(() => document.querySelectorAll(".xreader-ask").length === 3);
+  assert.equal(await detail.locator("#focal .xreader-ask").count(), 1);
+  await detail.close();
+  step("focal post on a status page gets a button from the page url");
 
   const tabsOf = () =>
     storage(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, split: t.splitViewId, windowId: t.windowId }))));

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildPrompt, canonicalStatusUrl, decorateTweets, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
+import { buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
 
 const tweetHtml = (user, id, extra = "") => `
   <article data-testid="tweet">
@@ -43,8 +43,10 @@ describe("findStatusUrl", () => {
     document.body.innerHTML = tweetHtml("alice", "111", '<a href="/bob/status/222"><time>2h</time></a>');
     expect(findStatusUrl(document.querySelector("article"))).toBe("https://x.com/alice/status/111");
   });
-  it("returns null without a timestamp link", () => {
+  it("falls back to any own status link, and returns null without one", () => {
     document.body.innerHTML = '<article data-testid="tweet"><a href="/a/status/1">x</a></article>';
+    expect(findStatusUrl(document.querySelector("article"))).toBe("https://x.com/a/status/1");
+    document.body.innerHTML = '<article data-testid="tweet"><a href="/a">x</a></article>';
     expect(findStatusUrl(document.querySelector("article"))).toBeNull();
   });
 });
@@ -75,5 +77,66 @@ describe("decorateTweets", () => {
     document.querySelector("article a[href*=status]").setAttribute("href", "/carol/status/333");
     document.querySelector(".xreader-ask").click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/carol/status/333");
+  });
+});
+
+const redesigned = ({ user, id, analytics = true, quote = "", slider = false }) => `
+  <article tabindex="0">
+    <a href="/${user}"><span>${user}</span></a>
+    <div lang="zh">post text</div>
+    ${quote}
+    ${slider ? '<div role="group" aria-label="Seek slider"><div role="slider"></div></div>' : ""}
+    <div role="group" aria-label="19 replies, 13 reposts, 244 likes, 213 bookmarks, 46708 views">
+      <button data-testid="reply">19</button>
+      ${analytics ? `<a href="/${user}/status/${id}/analytics">46K</a>` : ""}
+    </div>
+  </article>`;
+
+describe("redesigned x.com markup", () => {
+  it("finds the status from the action bar analytics link and skips the seek slider", () => {
+    document.body.innerHTML = redesigned({ user: "gm365", id: "777", slider: true });
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    const button = document.querySelector(".xreader-ask");
+    expect(button.parentElement.getAttribute("aria-label")).toMatch(/replies/);
+    button.click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/777");
+  });
+
+  it("ignores links inside a quoted post", () => {
+    const quote = '<div role="link"><a href="/other/status/999">quoted</a></div>';
+    document.body.innerHTML = redesigned({ user: "gm365", id: "777", analytics: false, quote }).replace(
+      '<div lang="zh">',
+      '<a href="/gm365/status/777/photo/1">img</a><div lang="zh">',
+    );
+    expect(findStatusUrl(document.querySelector("article"))).toBe("https://x.com/gm365/status/777");
+  });
+
+  it("falls back to the page url for the focal post on a status page", () => {
+    document.body.innerHTML = redesigned({ user: "gm365", id: "777", analytics: false });
+    const onAsk = vi.fn();
+    const pageUrl = () => "https://x.com/gm365/status/2129354313881489510";
+    expect(decorateTweets(document, { label: "理解", onAsk, pageUrl })).toBe(1);
+    document.querySelector(".xreader-ask").click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129354313881489510");
+  });
+
+  it("skips posts without any resolvable status and nested articles", () => {
+    document.body.innerHTML = redesigned({ user: "a", id: "1" }).replace(
+      "</article>",
+      '<article><div role="group" aria-label="1 reply"><a href="/b/status/2">x</a></div></article></article>',
+    );
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    expect(document.querySelectorAll(".xreader-ask")).toHaveLength(1);
+    document.querySelector(".xreader-ask").click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/a/status/1");
+    document.body.innerHTML = redesigned({ user: "a", id: "1", analytics: false });
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(0);
+  });
+
+  it("finds the action bar by label in chinese ui", () => {
+    document.body.innerHTML = '<article><div role="group" aria-label="3 回复、5 喜欢"><a href="/z/status/5/analytics">v</a></div><div role="group" aria-label="other"></div></article>';
+    expect(findActionBar(document.querySelector("article")).getAttribute("aria-label")).toBe("3 回复、5 喜欢");
   });
 });
