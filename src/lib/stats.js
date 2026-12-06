@@ -180,11 +180,27 @@ export function badgeFor(summary) {
   return { text, title };
 }
 
+export const BUBBLE_MAX_R = 56;
+export const BUBBLE_MIN_R = 16;
+const AVATAR_SIZES = [
+  [96, "_x96"],
+  [200, "_200x200"],
+  [400, "_400x400"],
+];
+
+export function avatarAt(url, pixels) {
+  if (!url) return null;
+  const [, suffix] = AVATAR_SIZES.find(([size]) => pixels <= size) ?? AVATAR_SIZES[AVATAR_SIZES.length - 1];
+  return url.replace(/_(normal|bigger|mini|x96|200x200|400x400)(\.\w+)$/, `${suffix}$2`);
+}
+
 export function packBubbles(items, width, height, gap = 6) {
-  const total = items.reduce((a, item) => a + item.count, 0);
-  if (!total) return [];
-  const scale = Math.sqrt((0.42 * width * height) / (Math.PI * total));
-  const maxR = Math.min(width, height) / 2.6;
+  if (!items.length) return [];
+  const top = Math.max(...items.map((item) => item.count));
+  let radii = items.map((item) => Math.max(BUBBLE_MIN_R, BUBBLE_MAX_R * Math.sqrt(item.count / top)));
+  const area = radii.reduce((sum, r) => sum + Math.PI * (r + gap) * (r + gap), 0);
+  const budget = 0.5 * width * height;
+  if (area > budget) radii = radii.map((r) => Math.max(12, r * Math.sqrt(budget / area)));
   const cx = width / 2;
   const cy = height / 2;
   const placed = [];
@@ -194,8 +210,8 @@ export function packBubbles(items, width, height, gap = 6) {
     y - r >= 0 &&
     y + r <= height &&
     placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + gap - 1e-6);
-  for (const item of items) {
-    let r = Math.max(16, Math.min(maxR, scale * Math.sqrt(item.count)));
+  items.forEach((item, index) => {
+    let r = radii[index];
     let spot = null;
     for (let attempt = 0; attempt < 8 && !spot; attempt += 1) {
       const candidates = placed.length ? [] : [{ x: cx, y: cy }];
@@ -208,10 +224,21 @@ export function packBubbles(items, width, height, gap = 6) {
       }
       spot = candidates
         .filter((c) => fits(c.x, c.y, r))
-        .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0];
+        .sort((a, b) => Math.hypot(a.x - cx, (a.y - cy) * 1.6) - Math.hypot(b.x - cx, (b.y - cy) * 1.6))[0];
       if (!spot) r = Math.max(12, r * 0.85);
     }
     if (spot) placed.push({ ...item, x: Math.round(spot.x * 10) / 10, y: Math.round(spot.y * 10) / 10, r: Math.round(r * 10) / 10 });
-  }
+  });
   return placed;
+}
+
+export function fitBubbles(placed, padding = 8) {
+  if (!placed.length) return { bubbles: [], height: 0 };
+  const top = Math.min(...placed.map((p) => p.y - p.r));
+  const bottom = Math.max(...placed.map((p) => p.y + p.r));
+  const shift = padding - top;
+  return {
+    bubbles: placed.map((p) => ({ ...p, y: Math.round((p.y + shift) * 10) / 10 })),
+    height: Math.ceil(bottom - top + padding * 2),
+  };
 }

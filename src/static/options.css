@@ -856,6 +856,7 @@ code {
   position: relative;
   height: 340px;
   margin-top: 12px;
+  transition: height 0.2s;
 }
 
 .avatar-bubble {

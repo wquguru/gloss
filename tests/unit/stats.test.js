@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   RETENTION_DAYS,
+  BUBBLE_MAX_R,
+  avatarAt,
   badgeFor,
+  fitBubbles,
   dayKey,
   emptyStats,
   normalizeStats,
@@ -136,5 +139,31 @@ describe("packBubbles", () => {
   it("handles empty and single inputs", () => {
     expect(packBubbles([], 100, 100)).toEqual([]);
     expect(packBubbles([{ handle: "a", count: 1 }], 300, 200)).toHaveLength(1);
+  });
+});
+
+describe("bubble sizing and avatars", () => {
+  it("keeps sparse data at a modest size instead of filling the box", () => {
+    const placed = packBubbles(["a", "b", "c"].map((handle) => ({ handle, count: 1 })), 552, 340);
+    expect(placed.map((p) => p.r)).toEqual([BUBBLE_MAX_R, BUBBLE_MAX_R, BUBBLE_MAX_R]);
+    const single = packBubbles([{ handle: "a", count: 40 }, { handle: "b", count: 10 }], 552, 340);
+    expect(single[0].r).toBe(BUBBLE_MAX_R);
+    expect(single[1].r).toBe(BUBBLE_MAX_R / 2);
+  });
+
+  it("shrinks the box to the bubbles", () => {
+    const placed = packBubbles([{ handle: "a", count: 1 }], 552, 340);
+    expect(fitBubbles(placed, 8)).toEqual({ bubbles: [{ ...placed[0], y: BUBBLE_MAX_R + 8 }], height: BUBBLE_MAX_R * 2 + 16 });
+    expect(fitBubbles([])).toEqual({ bubbles: [], height: 0 });
+  });
+
+  it("picks the smallest twimg size that stays sharp", () => {
+    const base = "https://pbs.twimg.com/profile_images/1/a_x96.jpg";
+    expect(avatarAt(base, 48)).toBe(base);
+    expect(avatarAt(base, 150)).toBe("https://pbs.twimg.com/profile_images/1/a_200x200.jpg");
+    expect(avatarAt(base, 224)).toBe("https://pbs.twimg.com/profile_images/1/a_400x400.jpg");
+    expect(avatarAt(base, 2000)).toBe("https://pbs.twimg.com/profile_images/1/a_400x400.jpg");
+    expect(avatarAt("https://pbs.twimg.com/profile_images/1/a_400x400.png", 40)).toBe("https://pbs.twimg.com/profile_images/1/a_x96.png");
+    expect(avatarAt(null, 40)).toBeNull();
   });
 });

@@ -15,7 +15,7 @@ import {
   sessionView,
   shortDate,
 } from "./lib/options-view.js";
-import { packBubbles } from "./lib/stats.js";
+import { avatarAt, fitBubbles, packBubbles } from "./lib/stats.js";
 
 const form = document.getElementById("settings");
 const fields = Object.keys(DEFAULT_SETTINGS);
@@ -103,7 +103,7 @@ function avatarNode(author, size) {
   holder.style.background = colorFor(author.handle);
   holder.style.fontSize = `${Math.max(11, Math.round(size * 0.36))}px`;
   if (author.avatar) {
-    const img = el("img", { alt: "", src: author.avatar, referrerPolicy: "no-referrer", loading: "lazy", decoding: "async" });
+    const img = el("img", { alt: "", src: avatarAt(author.avatar, size * (window.devicePixelRatio || 1)), referrerPolicy: "no-referrer", loading: "lazy", decoding: "async" });
     img.addEventListener("error", () => img.remove());
     holder.append(img);
   }
@@ -147,7 +147,9 @@ function renderBubbles() {
   const tip = $("bubble-tip");
   tip.hidden = true;
   const width = box.clientWidth || 552;
-  const placed = packBubbles(stats.topAuthors, width, box.clientHeight || 340);
+  const packed = fitBubbles(packBubbles(stats.topAuthors, width, 340));
+  const placed = packed.bubbles;
+  box.style.height = `${packed.height}px`;
   const nodes = placed.map((author) => {
     const size = author.r * 2;
     const link = el("a", {
@@ -165,7 +167,7 @@ function renderBubbles() {
       tip.textContent = "";
       tip.append(el("b", { textContent: `@${author.handle}` }), ` · ${author.count} 次 · 最近一次 ${relativeTime(author.last, Date.now())}`);
       tip.style.left = `${Math.min(Math.max(author.x, 100), width - 100)}px`;
-      tip.style.top = `${Math.max(author.y - author.r - 8, 36)}px`;
+      tip.style.top = `${author.y - author.r - 8}px`;
       tip.hidden = false;
     };
     link.addEventListener("mouseenter", show);
