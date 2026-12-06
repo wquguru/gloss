@@ -32,6 +32,7 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 | `src/options.js`, `src/static/options.{html,css}` | Options page with 概览 (status + stats) / 设置 tabs, in X's visual language (600px column, hairline dividers, black pill buttons, blue accent; auto-save, light/dark) |
 | `src/static/manifest.json`, `src/static/_locales/`, `src/static/xreader.css` | Manifest, localized name/description, content-script CSS |
 | `scripts/build.js` | esbuild bundle into `dist/` (load this folder unpacked) |
+| `scripts/pack.js` | Zips `dist/` into `gloss-<version>.zip` after checking manifest and package versions match |
 | `scripts/e2e.js` | Real Chromium + extension against a local HTTPS server mapped to x.com |
 | `scripts/check-comments.js` | Comment ban for HTML, SVG, CSS and hook files |
 | `src/static/icons/` | Logo (X6: black tile, white 「」 brackets around a solid lightbulb). `icon.svg` is the master, `icon-16.svg` a pixel-tuned 16px variant; `npm run icons` renders `icon-{16,32,48,128}.png` |
@@ -65,6 +66,7 @@ npm run lint         # eslint (incl. local/no-comments) + scripts/check-comments
 npm test             # vitest unit tests (jsdom)
 npm run e2e          # build + real Chromium end-to-end test
 npm run build        # outputs dist/
+npm run pack         # build + gloss-<version>.zip for the Chrome Web Store (manifest and package versions must match)
 ```
 
 ## Rules
