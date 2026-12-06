@@ -10,6 +10,8 @@ Put Grok right beside your X timeline—guided by a nosy little guy peeking over
 
 Chrome MV3 Extension · v0.9.0 · MIT
 
+<img src="docs/demo.gif" width="800" alt="Clicking the peeking button next to a post opens Grok in a split view with the post link already filled in" />
+
 </div>
 
 ## What it does
@@ -20,6 +22,8 @@ Chrome MV3 Extension · v0.9.0 · MIT
 - **Toolbar badge & Options page**: The badge shows today's ask count. Click the toolbar icon to open:
   - **Overview**: Today / this week / all-time counts, 30-day trend, hourly heatmap, top-asked authors bubble chart, and **Quick Links** (add your own favorite tool sites; `https` only, stored locally).
   - **Settings**: Prompt template, button hover tooltip, display mode (split view / popup window), and session rotation hours.
+
+<p align="center"><img src="docs/overview-en.jpg" width="720" alt="Options overview: 30-day trend, hourly heatmap and the authors you ask about most" /></p>
 
 ## Install
 
