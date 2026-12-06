@@ -121,20 +121,26 @@ function createButton(doc, grokButton, label) {
   return button;
 }
 
+function isFirstPost(root, article) {
+  const first = [...root.querySelectorAll("article")].find((a) => !a.parentElement?.closest("article"));
+  return first === article;
+}
+
 export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
   const doc = root.ownerDocument ?? root;
   let added = 0;
   for (const article of root.querySelectorAll("article:not([data-xreader])")) {
     if (article.parentElement?.closest("article")) continue;
+    const page = () => (isFirstPost(root, article) ? pageUrl() : null);
     const grokButton = findGrokButton(article);
     const bar = grokButton ? null : findActionBar(article);
-    if ((!grokButton && !bar) || !findStatusUrl(article, pageUrl())) continue;
+    if ((!grokButton && !bar) || !findStatusUrl(article, page())) continue;
     article.dataset.xreader = "1";
     const button = createButton(doc, grokButton, label);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const url = findStatusUrl(article, pageUrl());
+      const url = findStatusUrl(article, page());
       if (url) onAsk(url);
     });
     if (grokButton) {

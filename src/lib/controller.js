@@ -5,6 +5,7 @@ import { computeWindowBounds } from "./layout.js";
 
 export const PENDING_TTL_MS = 2 * 60 * 1000;
 export const TRACE_LIMIT = 40;
+export const DUPLICATE_ASK_MS = 2000;
 const SPLIT_NONE = -1;
 
 export function createController({ storage, tabs, windows, now = () => Date.now() }) {
@@ -126,7 +127,27 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     return adopted;
   }
 
-  async function ask(statusUrl, senderTab) {
+  let actionQueue = Promise.resolve();
+  let lastAsk = { url: null, at: -Infinity };
+
+  function serialized(task) {
+    const run = actionQueue.then(task);
+    actionQueue = run.catch(() => null);
+    return run;
+  }
+
+  function ask(statusUrl, senderTab) {
+    return serialized(async () => {
+      if (lastAsk.url === statusUrl && now() - lastAsk.at < DUPLICATE_ASK_MS) {
+        await trace("ask-duplicate-ignored", { url: statusUrl });
+        return { ignored: true };
+      }
+      lastAsk = { url: statusUrl, at: now() };
+      return askNow(statusUrl, senderTab);
+    });
+  }
+
+  async function askNow(statusUrl, senderTab) {
     const settings = await loadSettings();
     const session = await currentSession();
     const plan = planNavigation(session, now(), settings.rotateHours);
@@ -141,12 +162,14 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     return { ...result, targetUrl: plan.targetUrl, fresh: plan.fresh, text };
   }
 
-  async function open(senderTab) {
-    const settings = await loadSettings();
-    const session = await currentSession();
-    const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
-    await trace("open", { senderTabId: senderTab?.id ?? null, target });
-    return show(target, senderTab, settings, false);
+  function open(senderTab) {
+    return serialized(async () => {
+      const settings = await loadSettings();
+      const session = await currentSession();
+      const target = isActive(session, now(), settings.rotateHours) ? session.conversationUrl : GROK_HOME;
+      await trace("open", { senderTabId: senderTab?.id ?? null, target });
+      return show(target, senderTab, settings, false);
+    });
   }
 
   let takeQueue = Promise.resolve();

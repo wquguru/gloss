@@ -16,6 +16,8 @@ describe("normalizeSettings", () => {
     });
     expect(normalizeSettings({ rotateHours: 1000, windowWidth: "abc" })).toMatchObject({ rotateHours: 168, windowWidth: 480 });
     expect(normalizeSettings({ displayMode: "popup" }).displayMode).toBe("popup");
+    expect(normalizeSettings({ template: "x".repeat(2000) }).template).toHaveLength(500);
+    expect(normalizeSettings({ buttonLabel: "y".repeat(50) }).buttonLabel).toHaveLength(20);
     expect(normalizeSettings({ displayMode: "sidebar" }).displayMode).toBe("split");
   });
 });

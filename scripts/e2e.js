@@ -12,6 +12,7 @@ const dist = join(root, "dist");
 const fixtures = join(root, "tests/e2e/fixtures");
 const timeline = await readFile(join(fixtures, "timeline.html"), "utf8");
 const grok = await readFile(join(fixtures, "grok.html"), "utf8");
+const detailPage = await readFile(join(fixtures, "detail.html"), "utf8");
 const profile = await mkdtemp(join(tmpdir(), "xreader-e2e-"));
 const keyFile = join(profile, "key.pem");
 const certFile = join(profile, "cert.pem");
@@ -20,7 +21,7 @@ execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyo
 const server = createServer({ key: await readFile(keyFile), cert: await readFile(certFile) }, (req, res) => {
   const { pathname } = new URL(req.url, "https://x.com");
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(pathname.startsWith("/i/grok") ? grok : timeline);
+  res.end(pathname.startsWith("/i/grok") ? grok : /\/status\/\d+/.test(pathname) ? detailPage : timeline);
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const { port } = server.address();
@@ -62,10 +63,12 @@ try {
 
   const detail = await context.newPage();
   await detail.goto("https://x.com/carol/status/333");
-  await detail.waitForFunction(() => document.querySelectorAll(".xreader-ask").length === 3);
+  await detail.waitForSelector("#reply-with-link .xreader-ask");
+  await detail.waitForTimeout(300);
   assert.equal(await detail.locator("#focal .xreader-ask").count(), 1);
+  assert.equal(await detail.locator("#reply-without-link .xreader-ask").count(), 0);
   await detail.close();
-  step("focal post on a status page gets a button from the page url");
+  step("focal post on a status page gets a button from the page url, link-less replies do not");
 
   const tabsOf = () =>
     storage(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, split: t.splitViewId, windowId: t.windowId }))));
@@ -94,7 +97,8 @@ try {
   step("conversation url recorded as current session");
 
   const pagesBefore = context.pages().length;
-  await feed.locator(".xreader-ask").nth(1).click();
+  await feed.locator(".xreader-ask").nth(1).dblclick();
+  await popup.waitForTimeout(800);
   await waitText(popup, "bob");
   assert.equal(context.pages().length, pagesBefore);
   assert.equal(new URL(popup.url()).pathname, "/i/grok/c/conv-1");
@@ -102,7 +106,7 @@ try {
     (await textOf(popup)).replace(/\n+/g, "\n").trim(),
     "理解https://x.com/alice/status/111\n理解https://x.com/bob/status/222",
   );
-  step("second click reuses the same split tab and conversation");
+  step("double click on another post reuses the same tab and appends exactly once");
 
   const extensionId = new URL(worker.url()).host;
   const extensionsPage = await context.newPage();
@@ -142,6 +146,7 @@ try {
   await storage(() =>
     chrome.storage.local.get("session").then(({ session: s }) => chrome.storage.local.set({ session: { ...s, startedAt: 0 } })),
   );
+  await feed.waitForTimeout(2100);
   const navigated = popup.waitForURL((url) => url.pathname === "/i/grok");
   await feed.locator(".xreader-ask").first().click();
   await navigated;
@@ -184,6 +189,7 @@ try {
 
   await storage(() => chrome.storage.local.set({ settings: { displayMode: "popup" } }));
   await grok2.close();
+  await feed.waitForTimeout(2100);
   const reopened = context.waitForEvent("page");
   await feed.locator(".xreader-ask").first().click();
   const popup2 = await reopened;

@@ -121,6 +121,14 @@ describe("redesigned x.com markup", () => {
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129354313881489510");
   });
 
+  it("uses the page url only for the first post, never for replies below it", () => {
+    document.body.innerHTML =
+      redesigned({ user: "gm365", id: "777", analytics: false }) + redesigned({ user: "reply", id: "888", analytics: false });
+    const pageUrl = () => "https://x.com/gm365/status/777";
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl })).toBe(1);
+    expect(document.querySelectorAll("article")[1].querySelector(".xreader-ask")).toBeNull();
+  });
+
   it("skips posts without any resolvable status and nested articles", () => {
     document.body.innerHTML = redesigned({ user: "a", id: "1" }).replace(
       "</article>",

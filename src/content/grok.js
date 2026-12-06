@@ -1,4 +1,4 @@
-import { findComposer, fillComposer, waitFor } from "../lib/composer.js";
+import { findComposer, fillComposer, isGrokPage, waitFor } from "../lib/composer.js";
 import { conversationIdFrom } from "../lib/session.js";
 
 function start() {
@@ -14,17 +14,21 @@ function start() {
     return Boolean(chrome.runtime?.id);
   }
 
+  async function copyFallback(text, reason) {
+    const copied = await navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false,
+    );
+    toast(copied ? `XReader：${reason}，问题已复制，请粘贴到 Grok 输入框` : `XReader：${reason}，请手动输入：${text}`);
+  }
+
   async function deliver() {
-    if (!alive()) return;
+    if (!alive() || !isGrokPage(location.href)) return;
     const pending = await chrome.runtime.sendMessage({ type: "xreader:take" }).catch(() => null);
     if (!pending?.text) return;
-    const composer = await waitFor(() => findComposer(document));
-    if (!composer) {
-      toast("XReader：没找到 Grok 输入框，内容已复制到剪贴板");
-      await navigator.clipboard.writeText(pending.text).catch(() => {});
-      return;
-    }
-    fillComposer(composer, pending.text);
+    const composer = await waitFor(() => (isGrokPage(location.href) ? findComposer(document) : null));
+    if (!composer) return copyFallback(pending.text, "没找到 Grok 输入框");
+    if (fillComposer(composer, pending.text) == null) return copyFallback(pending.text, "无法自动填入");
     if (pending.fresh) toast(`XReader：上个会话已超过 ${pending.rotateHours} 小时，已开启新会话`);
   }
 

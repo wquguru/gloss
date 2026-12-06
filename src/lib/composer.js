@@ -1,15 +1,22 @@
 const EDITABLE = '[contenteditable="true"], [contenteditable=""]';
 
+const COMPOSER_LABEL = /ask|grok|问|提问/i;
+const POST_LABEL = /post|tweet|reply|帖|推|回复/i;
+
 export function findComposer(doc) {
-  const scopes = [doc.querySelector("main"), doc].filter(Boolean);
-  for (const scope of scopes) {
-    const textarea = scope.querySelector("textarea");
-    if (textarea) return textarea;
-    const editables = [...scope.querySelectorAll(EDITABLE)];
-    const labelled = editables.find((el) => /ask|grok|问|提问/i.test(el.getAttribute("aria-label") ?? ""));
-    if (labelled ?? editables[0]) return labelled ?? editables[0];
-  }
-  return null;
+  const main = doc.querySelector("main") ?? doc;
+  const textarea = [...main.querySelectorAll("textarea")].find((el) => !POST_LABEL.test(composerLabel(el)));
+  if (textarea) return textarea;
+  return (
+    [...main.querySelectorAll(EDITABLE)].find((el) => {
+      const label = composerLabel(el);
+      return COMPOSER_LABEL.test(label) && !POST_LABEL.test(label);
+    }) ?? null
+  );
+}
+
+function composerLabel(el) {
+  return `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("placeholder") ?? ""} ${el.dataset.testid ?? ""}`;
 }
 
 function fillTextarea(el, text) {
@@ -44,18 +51,11 @@ function caretToEnd(el) {
 
 function fillEditable(el, text) {
   const doc = el.ownerDocument;
-  const view = doc.defaultView;
   const draft = el.textContent;
   el.focus();
   caretToEnd(el);
   if (draft.trim()) exec(doc, "insertParagraph") || exec(doc, "insertLineBreak");
-  if (exec(doc, "insertText", text)) return el.textContent;
-  const event = new view.InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true });
-  if (!el.dispatchEvent(event)) return el.textContent;
-  el.textContent = draft.trim() ? `${draft.replace(/\s+$/, "")}\n${text}` : text;
-  el.dispatchEvent(new view.InputEvent("input", { inputType: "insertText", data: text, bubbles: true }));
-  caretToEnd(el);
-  return el.textContent;
+  return exec(doc, "insertText", text) ? el.textContent : null;
 }
 
 export function composerText(el) {
@@ -64,6 +64,15 @@ export function composerText(el) {
 
 export function fillComposer(el, text) {
   return el.tagName === "TEXTAREA" ? fillTextarea(el, text) : fillEditable(el, text);
+}
+
+export function isGrokPage(href) {
+  try {
+    const url = new URL(href);
+    return url.hostname === "x.com" && /^\/i\/grok(\/|$)/.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 export function waitFor(probe, { timeout = 20000, interval = 200 } = {}) {

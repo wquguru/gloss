@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { composerText, fillComposer, findComposer, waitFor } from "../../src/lib/composer.js";
+import { composerText, fillComposer, findComposer, isGrokPage, waitFor } from "../../src/lib/composer.js";
 
 describe("findComposer", () => {
   it("prefers the textarea inside main", () => {
@@ -7,7 +7,7 @@ describe("findComposer", () => {
     expect(findComposer(document).id).toBe("b");
   });
   it("falls back to any textarea or null", () => {
-    document.body.innerHTML = '<textarea id="a"></textarea>';
+    document.body.innerHTML = '<textarea id="a" placeholder="Ask Grok"></textarea>';
     expect(findComposer(document).id).toBe("a");
     document.body.innerHTML = "";
     expect(findComposer(document)).toBeNull();
@@ -84,25 +84,41 @@ describe("contenteditable composer (x.com grok 2026-12)", () => {
     delete document.execCommand;
   });
 
-  it("lets an editor framework handle beforeinput when execCommand is unavailable", () => {
+  it("never synthesizes input when execCommand is unavailable", () => {
     document.body.innerHTML = grokMarkup;
     const el = findComposer(document);
-    el.addEventListener("beforeinput", (event) => {
-      event.preventDefault();
-      el.textContent += event.data;
-    });
-    expect(fillComposer(el, "hello")).toBe("hello");
+    el.textContent = "draft";
+    const events = vi.fn();
+    el.addEventListener("beforeinput", events);
+    el.addEventListener("input", events);
+    document.execCommand = vi.fn(() => false);
+    expect(fillComposer(el, "hello")).toBeNull();
+    expect(events).not.toHaveBeenCalled();
+    expect(composerText(el)).toBe("draft");
+    delete document.execCommand;
+  });
+});
+
+describe("composer safety", () => {
+  it("never picks the post composer or unlabelled editables", () => {
+    document.body.innerHTML =
+      '<main><div contenteditable="true" aria-label="Post text"></div><div contenteditable="true"></div></main>';
+    expect(findComposer(document)).toBeNull();
   });
 
-  it("falls back to setting text and firing input", () => {
-    document.body.innerHTML = grokMarkup;
-    const el = findComposer(document);
-    el.textContent = "draft ";
-    const onInput = vi.fn();
-    el.addEventListener("input", onInput);
-    expect(fillComposer(el, "hello")).toBe("draft\nhello");
-    expect(onInput).toHaveBeenCalledTimes(1);
-    expect(composerText(el)).toBe("draft\nhello");
+  it("ignores a reply textarea", () => {
+    document.body.innerHTML = '<main><textarea aria-label="Post your reply"></textarea></main>';
+    expect(findComposer(document)).toBeNull();
+  });
+
+  it("recognises only grok pages", () => {
+    expect(isGrokPage("https://x.com/i/grok")).toBe(true);
+    expect(isGrokPage("https://x.com/i/grok/c/abc")).toBe(true);
+    expect(isGrokPage("https://x.com/i/grok?conversation=1")).toBe(true);
+    expect(isGrokPage("https://x.com/i/grokker")).toBe(false);
+    expect(isGrokPage("https://x.com/home")).toBe(false);
+    expect(isGrokPage("https://evil.com/i/grok")).toBe(false);
+    expect(isGrokPage("nope")).toBe(false);
   });
 });
 
@@ -126,15 +142,4 @@ describe("async editors", () => {
     delete document.execCommand;
   });
 
-  it("stops after a framework handles beforeinput even if it renders later", async () => {
-    document.body.innerHTML = '<main><div contenteditable="true" aria-label="Ask anything"></div></main>';
-    const el = findComposer(document);
-    el.addEventListener("beforeinput", (event) => {
-      event.preventDefault();
-      setTimeout(() => el.append(event.data), 0);
-    });
-    fillComposer(el, "once");
-    await new Promise((r) => setTimeout(r, 5));
-    expect(el.textContent).toBe("once");
-  });
 });
