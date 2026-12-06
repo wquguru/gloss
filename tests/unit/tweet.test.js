@@ -186,6 +186,25 @@ describe("placement next to the native Grok button", () => {
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129211334151836103", null);
   });
 
+  it("decorates a nested post that has its own Grok button, without leaking into the outer post", () => {
+    const inner = `<div role="link"><article>${GROK_HEADER.replace("gm365", "xuanwo")}<div role="group" aria-label="2 replies, 9 views"><a href="/xuanwo/status/2129240509101244693/analytics">v</a></div></article></div>`;
+    document.body.innerHTML = article(GROK_HEADER).replace("</article>", `${inner}</article>`);
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(2);
+    const [outer, nested] = document.querySelectorAll("article");
+    const outerButtons = [...outer.querySelectorAll("[data-xreader-button]")].filter((b) => b.closest("article") === outer);
+    const innerButtons = nested.querySelectorAll("[data-xreader-button]");
+    expect(outerButtons).toHaveLength(1);
+    expect(innerButtons).toHaveLength(1);
+    expect(nested.querySelector('[aria-label="Explain this post"]').parentElement.nextElementSibling).toBe(innerButtons[0]);
+    innerButtons[0].click();
+    expect(onAsk).toHaveBeenLastCalledWith("https://x.com/xuanwo/status/2129240509101244693", null);
+    outerButtons[0].click();
+    expect(onAsk).toHaveBeenLastCalledWith("https://x.com/gm365/status/2129211334151836103", null);
+    expect(onAsk).toHaveBeenCalledTimes(2);
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(0);
+  });
+
   it("finds the grok button by icon in any ui language", () => {
     document.body.innerHTML = article(GROK_HEADER.replace("Explain this post", "解释这篇帖子"));
     expect(findGrokButton(document.querySelector("article"))).not.toBeNull();

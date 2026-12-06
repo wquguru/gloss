@@ -80,8 +80,12 @@ try {
   await detail.waitForTimeout(300);
   assert.equal(await detail.locator("#focal [data-xreader-button]").count(), 1);
   assert.equal(await detail.locator("#reply-without-link [data-xreader-button]").count(), 0);
+  await detail.waitForSelector("#thread-inner [data-xreader-button]");
+  assert.equal(await detail.locator("#thread-outer [data-xreader-button]").count(), 2);
+  assert.equal(await detail.locator("#thread-inner [data-xreader-button]").count(), 1);
+  assert.equal(await detail.locator("#quoted-card [data-xreader-button]").count(), 0);
   await detail.close();
-  step("focal post on a status page gets a button from the page url, link-less replies do not");
+  step("focal post on a status page gets a button from the page url, link-less replies do not; nested posts with their own Grok button get one, quoted cards do not");
 
   const tabsOf = () =>
     storage(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, split: t.splitViewId, windowId: t.windowId }))));

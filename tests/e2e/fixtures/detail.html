@@ -14,6 +14,19 @@
         <div lang="en">reply without links</div>
         <div role="group" aria-label="0 replies"><button>reply</button></div>
       </article>
+      <article tabindex="0" id="thread-outer">
+        <div class="flex"><span class="flex"><button data-slot="xds-button" aria-label="Explain this post" type="button" class="x-button h-8 w-8" style="border-radius:9999px"><span class="x-button-slot"><svg data-icon="icon-logo-grok" viewBox="0 0 24 24" width="1em" height="1em"><path d="M2 2h20v20H2z"></path></svg></span></button></span></div>
+        <div lang="en">outer post</div>
+        <div role="group" aria-label="1 reply, 5 views"><a href="/erin/status/555/analytics">5</a></div>
+        <div role="link">
+          <article tabindex="0" id="thread-inner">
+            <div class="flex"><span class="flex"><button data-slot="xds-button" aria-label="Explain this post" type="button" class="x-button h-8 w-8" style="border-radius:9999px"><span class="x-button-slot"><svg data-icon="icon-logo-grok" viewBox="0 0 24 24" width="1em" height="1em"><path d="M2 2h20v20H2z"></path></svg></span></button></span></div>
+            <div lang="en">inner post with its own Grok button</div>
+            <div role="group" aria-label="2 replies, 9 views"><a href="/xuanwo/status/666/analytics">9</a></div>
+          </article>
+        </div>
+        <div role="link" id="quoted-card"><article><a href="/quoted/status/777">quoted card without Grok</a></article></div>
+      </article>
     </main>
   </body>
 </html>

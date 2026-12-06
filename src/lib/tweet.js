@@ -140,9 +140,10 @@ export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
   const doc = root.ownerDocument ?? root;
   let added = 0;
   for (const article of root.querySelectorAll("article:not([data-xreader])")) {
-    if (article.parentElement?.closest("article")) continue;
-    const page = () => (isFirstPost(root, article) ? pageUrl() : null);
+    const nested = Boolean(article.parentElement?.closest("article"));
+    const page = () => (!nested && isFirstPost(root, article) ? pageUrl() : null);
     const grokButton = findGrokButton(article);
+    if (nested && !grokButton) continue;
     const bar = grokButton ? null : findActionBar(article);
     if ((!grokButton && !bar) || !findStatusUrl(article, page())) continue;
     article.dataset.xreader = "1";
