@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
+import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
 
 const tweetHtml = (user, id, extra = "") => `
   <article data-testid="tweet">
@@ -138,5 +138,65 @@ describe("redesigned x.com markup", () => {
   it("finds the action bar by label in chinese ui", () => {
     document.body.innerHTML = '<article><div role="group" aria-label="3 回复、5 喜欢"><a href="/z/status/5/analytics">v</a></div><div role="group" aria-label="other"></div></article>';
     expect(findActionBar(document.querySelector("article")).getAttribute("aria-label")).toBe("3 回复、5 喜欢");
+  });
+});
+
+const GROK_HEADER = `
+  <div class="flex items-start justify-between gap-2">
+    <a href="/gm365">gm365</a>
+    <div class="-me-0.5 flex shrink-0 items-center gap-1 whitespace-nowrap">
+      <span class="contents lg:hidden"><button aria-label="Follow @gm365" class="x-button">Follow</button></span>
+      <span class="flex @max-[290px]/post:hidden"><button data-slot="xds-button" aria-label="Explain this post" type="button" class="group x-button h-8 w-8 text-secondary" style="border-radius:9999px"><span class="x-button-slot"><svg data-icon="icon-logo-grok" viewBox="0 0 24 24"><path d="M0 0"></path></svg></span></button></span>
+      <button aria-label="More" class="x-button">...</button>
+    </div>
+  </div>`;
+
+describe("placement next to the native Grok button", () => {
+  const article = (header) => `
+    <article>
+      ${header}
+      <div lang="zh">text</div>
+      <div role="group" aria-label="19 replies, 46708 views"><a href="/gm365/status/2129211334151836103/analytics">v</a></div>
+    </article>`;
+
+  it("inserts an icon button right after the Explain this post button, styled like it", () => {
+    document.body.innerHTML = article(GROK_HEADER);
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    const ours = document.querySelector(".xreader-ask");
+    const grokHolder = document.querySelector('[aria-label="Explain this post"]').parentElement;
+    expect(grokHolder.nextElementSibling).toBe(ours);
+    expect(ours.nextElementSibling.getAttribute("aria-label")).toBe("More");
+    expect(ours.className).toContain("x-button");
+    expect(ours.className).toContain("xreader-ask--icon");
+    expect(ours.getAttribute("style")).toBe("border-radius:9999px");
+    expect(ours.querySelector("svg")).not.toBeNull();
+    expect(ours.querySelector('svg[data-icon="icon-logo-grok"]')).toBeNull();
+    expect(ours.getAttribute("aria-label")).toBe("理解（XReader）");
+    expect(document.querySelector('[role="group"] .xreader-ask')).toBeNull();
+    ours.click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129211334151836103");
+  });
+
+  it("finds the grok button by icon in any ui language", () => {
+    document.body.innerHTML = article(GROK_HEADER.replace("Explain this post", "解释这篇帖子"));
+    expect(findGrokButton(document.querySelector("article"))).not.toBeNull();
+  });
+
+  it("ignores grok buttons inside quoted posts and falls back to the action bar", () => {
+    document.body.innerHTML = article(`<div role="link">${GROK_HEADER}</div>`);
+    decorateTweets(document, { label: "理解", onAsk: () => {} });
+    const ours = document.querySelector(".xreader-ask");
+    expect(ours.closest('[role="group"]')).not.toBeNull();
+    expect(ours.textContent).toBe("理解");
+  });
+
+  it("relabels icon buttons via title without wiping the icon", () => {
+    document.body.innerHTML = article(GROK_HEADER);
+    decorateTweets(document, { label: "理解", onAsk: () => {} });
+    const ours = document.querySelector(".xreader-ask");
+    applyLabel(ours, "问Grok");
+    expect(ours.title).toBe("问Grok（XReader）");
+    expect(ours.querySelector("svg")).not.toBeNull();
   });
 });

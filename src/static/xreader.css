@@ -1,4 +1,4 @@
-.xreader-ask {
+.xreader-ask--text {
   align-self: center;
   margin-left: 8px;
   padding: 2px 10px;
@@ -10,7 +10,7 @@
   cursor: pointer;
 }
 
-.xreader-ask:hover {
+.xreader-ask--text:hover {
   color: rgb(29, 155, 240);
   border-color: rgb(29, 155, 240);
 }

@@ -3,7 +3,13 @@
   <body>
     <main>
       <article tabindex="0">
-        <a href="/alice"><span>alice</span></a>
+        <div class="flex items-start justify-between gap-2">
+          <a href="/alice"><span>alice</span></a>
+          <div class="flex shrink-0 items-center gap-1">
+            <span class="flex"><button data-slot="xds-button" aria-label="Explain this post" type="button" class="x-button h-8 w-8" style="border-radius:9999px"><span class="x-button-slot"><svg data-icon="icon-logo-grok" viewBox="0 0 24 24" width="1em" height="1em"><path d="M2 2h20v20H2z"></path></svg></span></button></span>
+            <button aria-label="More" type="button">...</button>
+          </div>
+        </div>
         <div lang="en">first post</div>
         <div role="group" aria-label="Seek slider"><div role="slider"></div></div>
         <div role="group" aria-label="19 replies, 13 reposts, 244 likes, 213 bookmarks, 46708 views">

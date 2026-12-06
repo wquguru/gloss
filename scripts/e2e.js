@@ -52,7 +52,13 @@ try {
   await feed.goto("https://x.com/home");
   await feed.waitForSelector(".xreader-ask");
   assert.equal(await feed.locator(".xreader-ask").count(), 2);
-  step("buttons injected next to each post in redesigned and legacy markup");
+  const placement = await feed.evaluate(() => {
+    const ours = document.querySelector("article .xreader-ask");
+    const grok = document.querySelector('[aria-label="Explain this post"]').parentElement;
+    return { afterGrok: grok.nextElementSibling === ours, icon: Boolean(ours.querySelector("svg")), label: ours.getAttribute("aria-label") };
+  });
+  assert.deepEqual(placement, { afterGrok: true, icon: true, label: "理解（XReader）" });
+  step("icon button sits right after the native Grok button; legacy post falls back to the action bar");
 
   const detail = await context.newPage();
   await detail.goto("https://x.com/carol/status/333");
@@ -146,12 +152,13 @@ try {
   step("expired session rotates to a new grok conversation with a notice");
 
   await storage(() => chrome.storage.local.set({ settings: { template: "解释：{url}", buttonLabel: "问Grok" } }));
-  await feed.waitForFunction(() => document.querySelector(".xreader-ask")?.textContent === "问Grok");
+  await feed.waitForFunction(() => document.querySelectorAll(".xreader-ask")[1]?.textContent === "问Grok");
+  assert.equal(await feed.locator(".xreader-ask").first().getAttribute("title"), "问Grok（XReader）");
   step("settings change relabels existing buttons live");
 
   await feed.reload();
   await feed.waitForSelector(".xreader-ask");
-  assert.equal(await feed.locator(".xreader-ask").first().textContent(), "问Grok");
+  assert.equal(await feed.locator(".xreader-ask").nth(1).textContent(), "问Grok");
   step("custom label applied after reload");
 
   await feed.locator(".xreader-ask").nth(1).click();

@@ -49,10 +49,9 @@ function fillEditable(el, text) {
   el.focus();
   caretToEnd(el);
   if (draft.trim()) exec(doc, "insertParagraph") || exec(doc, "insertLineBreak");
-  if (exec(doc, "insertText", text) && el.textContent.includes(text)) return el.textContent;
+  if (exec(doc, "insertText", text)) return el.textContent;
   const event = new view.InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true });
-  const unhandled = el.dispatchEvent(event);
-  if (!unhandled && el.textContent.includes(text)) return el.textContent;
+  if (!el.dispatchEvent(event)) return el.textContent;
   el.textContent = draft.trim() ? `${draft.replace(/\s+$/, "")}\n${text}` : text;
   el.dispatchEvent(new view.InputEvent("input", { inputType: "insertText", data: text, bubbles: true }));
   caretToEnd(el);

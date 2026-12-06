@@ -105,3 +105,36 @@ describe("contenteditable composer (x.com grok 2026-12)", () => {
     expect(composerText(el)).toBe("draft\nhello");
   });
 });
+
+describe("async editors", () => {
+  it("inserts exactly once when the editor applies execCommand text asynchronously", async () => {
+    document.body.innerHTML = '<main><div contenteditable="true" aria-label="Ask anything"></div></main>';
+    const el = findComposer(document);
+    const beforeinput = vi.fn();
+    const input = vi.fn();
+    el.addEventListener("beforeinput", beforeinput);
+    el.addEventListener("input", input);
+    document.execCommand = vi.fn((command, _ui, value) => {
+      if (command === "insertText") setTimeout(() => el.append(value), 0);
+      return true;
+    });
+    fillComposer(el, "理解https://x.com/gm365/status/2129211334151836103");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(el.textContent).toBe("理解https://x.com/gm365/status/2129211334151836103");
+    expect(beforeinput).not.toHaveBeenCalled();
+    expect(input).not.toHaveBeenCalled();
+    delete document.execCommand;
+  });
+
+  it("stops after a framework handles beforeinput even if it renders later", async () => {
+    document.body.innerHTML = '<main><div contenteditable="true" aria-label="Ask anything"></div></main>';
+    const el = findComposer(document);
+    el.addEventListener("beforeinput", (event) => {
+      event.preventDefault();
+      setTimeout(() => el.append(event.data), 0);
+    });
+    fillComposer(el, "once");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(el.textContent).toBe("once");
+  });
+});

@@ -62,26 +62,87 @@ export function findStatusUrl(article, pageUrl = null) {
   return page ? canonicalStatusUrl(page) : null;
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICON_PATHS = ["M9 18h6", "M10 22h4", "M12 2a7 7 0 0 0-4 12.74V16h8v-1.26A7 7 0 0 0 12 2z"];
+
+export function findGrokButton(article) {
+  const icon = [...article.querySelectorAll('svg[data-icon="icon-logo-grok"]')].find((svg) => !isNested(svg, article));
+  const byIcon = icon?.closest("button");
+  if (byIcon) return byIcon;
+  return [...article.querySelectorAll('button[aria-label="Explain this post"]')].find((b) => !isNested(b, article)) ?? null;
+}
+
+function iconSvg(doc) {
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  for (const [name, value] of Object.entries({
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    width: "1em",
+    height: "1em",
+    "aria-hidden": "true",
+  })) {
+    svg.setAttribute(name, value);
+  }
+  for (const d of ICON_PATHS) {
+    const path = doc.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+export function applyLabel(button, label) {
+  button.title = `${label}（XReader）`;
+  button.setAttribute("aria-label", `${label}（XReader）`);
+  if (button.dataset.xreaderStyle === "text") button.textContent = label;
+}
+
+function createButton(doc, grokButton, label) {
+  const button = doc.createElement("button");
+  button.type = "button";
+  if (grokButton) {
+    button.className = `${grokButton.className} xreader-ask xreader-ask--icon`;
+    const style = grokButton.getAttribute("style");
+    if (style) button.setAttribute("style", style);
+    button.dataset.xreaderStyle = "icon";
+    const slot = doc.createElement("span");
+    slot.className = "x-button-slot";
+    slot.appendChild(iconSvg(doc));
+    button.appendChild(slot);
+  } else {
+    button.className = "xreader-ask xreader-ask--text";
+    button.dataset.xreaderStyle = "text";
+  }
+  applyLabel(button, label);
+  return button;
+}
+
 export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
   const doc = root.ownerDocument ?? root;
   let added = 0;
   for (const article of root.querySelectorAll("article:not([data-xreader])")) {
     if (article.parentElement?.closest("article")) continue;
-    const bar = findActionBar(article);
-    if (!bar || !findStatusUrl(article, pageUrl())) continue;
+    const grokButton = findGrokButton(article);
+    const bar = grokButton ? null : findActionBar(article);
+    if ((!grokButton && !bar) || !findStatusUrl(article, pageUrl())) continue;
     article.dataset.xreader = "1";
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.className = "xreader-ask";
-    button.textContent = label;
-    button.title = "XReader: 发给 Grok";
+    const button = createButton(doc, grokButton, label);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
       const url = findStatusUrl(article, pageUrl());
       if (url) onAsk(url);
     });
-    bar.appendChild(button);
+    if (grokButton) {
+      const holder = grokButton.parentElement !== article && grokButton.parentElement?.children.length === 1 ? grokButton.parentElement : grokButton;
+      holder.after(button);
+    } else {
+      bar.appendChild(button);
+    }
     added += 1;
   }
   return added;

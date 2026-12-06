@@ -1,4 +1,4 @@
-import { decorateTweets } from "../lib/tweet.js";
+import { applyLabel, decorateTweets } from "../lib/tweet.js";
 import { normalizeSettings } from "../lib/settings.js";
 
 function start() {
@@ -21,7 +21,7 @@ function start() {
 
   function applySettings(settings) {
     label = normalizeSettings(settings).buttonLabel;
-    for (const button of document.querySelectorAll(".xreader-ask")) button.textContent = label;
+    for (const button of document.querySelectorAll(".xreader-ask")) applyLabel(button, label);
     scan();
   }
 
