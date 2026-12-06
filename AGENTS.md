@@ -23,7 +23,9 @@ These exist because X's Terms of Service (section 4) forbid circumventing techni
 | `src/background.js` | Wires the controller to `chrome.*` events only |
 | `src/content/x.js` | Content script for x.com timelines (excluded on `/i/grok*`) |
 | `src/content/grok.js` | Content script for the Grok page: takes pending prompt, reports conversation URL |
-| `src/options.js`, `src/static/` | Options page, manifest, CSS |
+| `src/lib/options-view.js` | Options page view model: session status, countdown, presets, trace formatting |
+| `src/options.js`, `src/static/options.{html,css}` | Options page (auto-save, light/dark, live preview, diagnostics) |
+| `src/static/manifest.json`, `src/static/xreader.css` | Manifest and content-script CSS |
 | `scripts/build.js` | esbuild bundle into `dist/` (load this folder unpacked) |
 | `scripts/e2e.js` | Real Chromium + extension against a local HTTPS server mapped to x.com |
 | `scripts/check-comments.js` | Comment ban for HTML, CSS and hook files |
