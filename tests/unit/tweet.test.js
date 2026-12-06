@@ -57,7 +57,7 @@ describe("decorateTweets", () => {
     const onAsk = vi.fn();
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(2);
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(0);
-    const buttons = document.querySelectorAll(".xreader-ask");
+    const buttons = document.querySelectorAll("[data-xreader-button]");
     expect(buttons).toHaveLength(2);
     expect(buttons[0].textContent).toBe("理解");
     buttons[1].click();
@@ -75,7 +75,7 @@ describe("decorateTweets", () => {
     const onAsk = vi.fn();
     decorateTweets(document, { label: "理解", onAsk });
     document.querySelector("article a[href*=status]").setAttribute("href", "/carol/status/333");
-    document.querySelector(".xreader-ask").click();
+    document.querySelector("[data-xreader-button]").click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/carol/status/333");
   });
 });
@@ -97,7 +97,7 @@ describe("redesigned x.com markup", () => {
     document.body.innerHTML = redesigned({ user: "gm365", id: "777", slider: true });
     const onAsk = vi.fn();
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
-    const button = document.querySelector(".xreader-ask");
+    const button = document.querySelector("[data-xreader-button]");
     expect(button.parentElement.getAttribute("aria-label")).toMatch(/replies/);
     button.click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/777");
@@ -117,7 +117,7 @@ describe("redesigned x.com markup", () => {
     const onAsk = vi.fn();
     const pageUrl = () => "https://x.com/gm365/status/2129354313881489510";
     expect(decorateTweets(document, { label: "理解", onAsk, pageUrl })).toBe(1);
-    document.querySelector(".xreader-ask").click();
+    document.querySelector("[data-xreader-button]").click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129354313881489510");
   });
 
@@ -126,7 +126,7 @@ describe("redesigned x.com markup", () => {
       redesigned({ user: "gm365", id: "777", analytics: false }) + redesigned({ user: "reply", id: "888", analytics: false });
     const pageUrl = () => "https://x.com/gm365/status/777";
     expect(decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl })).toBe(1);
-    expect(document.querySelectorAll("article")[1].querySelector(".xreader-ask")).toBeNull();
+    expect(document.querySelectorAll("article")[1].querySelector("[data-xreader-button]")).toBeNull();
   });
 
   it("skips posts without any resolvable status and nested articles", () => {
@@ -136,8 +136,8 @@ describe("redesigned x.com markup", () => {
     );
     const onAsk = vi.fn();
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
-    expect(document.querySelectorAll(".xreader-ask")).toHaveLength(1);
-    document.querySelector(".xreader-ask").click();
+    expect(document.querySelectorAll("[data-xreader-button]")).toHaveLength(1);
+    document.querySelector("[data-xreader-button]").click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/a/status/1");
     document.body.innerHTML = redesigned({ user: "a", id: "1", analytics: false });
     expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(0);
@@ -171,17 +171,17 @@ describe("placement next to the native Grok button", () => {
     document.body.innerHTML = article(GROK_HEADER);
     const onAsk = vi.fn();
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
-    const ours = document.querySelector(".xreader-ask");
+    const ours = document.querySelector("[data-xreader-button]");
     const grokHolder = document.querySelector('[aria-label="Explain this post"]').parentElement;
     expect(grokHolder.nextElementSibling).toBe(ours);
     expect(ours.nextElementSibling.getAttribute("aria-label")).toBe("More");
     expect(ours.className).toContain("x-button");
-    expect(ours.className).toContain("xreader-ask--icon");
+    expect(ours.className).toBe(document.querySelector('[aria-label="Explain this post"]').className);
     expect(ours.getAttribute("style")).toBe("border-radius:9999px");
     expect(ours.querySelector("svg")).not.toBeNull();
     expect(ours.querySelector('svg[data-icon="icon-logo-grok"]')).toBeNull();
     expect(ours.getAttribute("aria-label")).toBe("理解（XReader）");
-    expect(document.querySelector('[role="group"] .xreader-ask')).toBeNull();
+    expect(document.querySelector('[role="group"] [data-xreader-button]')).toBeNull();
     ours.click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129211334151836103");
   });
@@ -194,7 +194,7 @@ describe("placement next to the native Grok button", () => {
   it("ignores grok buttons inside quoted posts and falls back to the action bar", () => {
     document.body.innerHTML = article(`<div role="link">${GROK_HEADER}</div>`);
     decorateTweets(document, { label: "理解", onAsk: () => {} });
-    const ours = document.querySelector(".xreader-ask");
+    const ours = document.querySelector("[data-xreader-button]");
     expect(ours.closest('[role="group"]')).not.toBeNull();
     expect(ours.textContent).toBe("理解");
   });
@@ -202,9 +202,18 @@ describe("placement next to the native Grok button", () => {
   it("relabels icon buttons via title without wiping the icon", () => {
     document.body.innerHTML = article(GROK_HEADER);
     decorateTweets(document, { label: "理解", onAsk: () => {} });
-    const ours = document.querySelector(".xreader-ask");
+    const ours = document.querySelector("[data-xreader-button]");
     applyLabel(ours, "问Grok");
     expect(ours.title).toBe("问Grok（XReader）");
     expect(ours.querySelector("svg")).not.toBeNull();
+  });
+});
+
+describe("immunity to stale stylesheets", () => {
+  it("does not use the old xreader-ask class that earlier versions styled with a border", () => {
+    document.body.innerHTML = `<article>${GROK_HEADER}<div role="group" aria-label="1 reply"><a href="/a/status/1/analytics">v</a></div></article>`;
+    decorateTweets(document, { label: "理解", onAsk: () => {} });
+    expect(document.querySelector(".xreader-ask")).toBeNull();
+    expect(document.querySelector("[data-xreader-button]")).not.toBeNull();
   });
 });

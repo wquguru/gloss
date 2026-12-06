@@ -51,22 +51,35 @@ try {
 
   const feed = await context.newPage();
   await feed.goto("https://x.com/home");
-  await feed.waitForSelector(".xreader-ask");
-  assert.equal(await feed.locator(".xreader-ask").count(), 2);
+  await feed.waitForSelector("[data-xreader-button]");
+  assert.equal(await feed.locator("[data-xreader-button]").count(), 2);
   const placement = await feed.evaluate(() => {
-    const ours = document.querySelector("article .xreader-ask");
+    const ours = document.querySelector("article [data-xreader-button]");
     const grok = document.querySelector('[aria-label="Explain this post"]').parentElement;
     return { afterGrok: grok.nextElementSibling === ours, icon: Boolean(ours.querySelector("svg")), label: ours.getAttribute("aria-label") };
   });
   assert.deepEqual(placement, { afterGrok: true, icon: true, label: "理解（XReader）" });
-  step("icon button sits right after the native Grok button; legacy post falls back to the action bar");
+  const looks = await feed.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = ".xreader-ask { border: 1px solid rgb(83, 100, 113); padding: 2px 10px; margin-left: 8px; }";
+    document.head.appendChild(style);
+    const grokButton = document.querySelector('[aria-label="Explain this post"]');
+    const ours = document.querySelector("article [data-xreader-button]");
+    const box = (el) => {
+      const c = getComputedStyle(el);
+      return [el.getBoundingClientRect().width, el.getBoundingClientRect().height, c.borderTopWidth, c.paddingLeft, c.marginLeft].join("|");
+    };
+    return { same: box(grokButton) === box(ours), grok: box(grokButton), ours: box(ours) };
+  });
+  assert.equal(looks.same, true, `icon button should match the Grok button even with stale CSS: ${JSON.stringify(looks)}`);
+  step("icon button sits right after the native Grok button, matches its box even with stale CSS; legacy post falls back to the action bar");
 
   const detail = await context.newPage();
   await detail.goto("https://x.com/carol/status/333");
-  await detail.waitForSelector("#reply-with-link .xreader-ask");
+  await detail.waitForSelector("#reply-with-link [data-xreader-button]");
   await detail.waitForTimeout(300);
-  assert.equal(await detail.locator("#focal .xreader-ask").count(), 1);
-  assert.equal(await detail.locator("#reply-without-link .xreader-ask").count(), 0);
+  assert.equal(await detail.locator("#focal [data-xreader-button]").count(), 1);
+  assert.equal(await detail.locator("#reply-without-link [data-xreader-button]").count(), 0);
   await detail.close();
   step("focal post on a status page gets a button from the page url, link-less replies do not");
 
@@ -76,7 +89,7 @@ try {
   const splitOf = async (urlPart) => (await tabsOf()).find((t) => (t.url ?? "").includes(urlPart))?.split;
 
   const popupPromise = context.waitForEvent("page");
-  await feed.locator(".xreader-ask").first().click();
+  await feed.locator("[data-xreader-button]").first().click();
   let popup = await popupPromise;
   await waitText(popup);
   assert.equal(new URL(popup.url()).pathname, "/i/grok");
@@ -97,7 +110,7 @@ try {
   step("conversation url recorded as current session");
 
   const pagesBefore = context.pages().length;
-  await feed.locator(".xreader-ask").nth(1).dblclick();
+  await feed.locator("[data-xreader-button]").nth(1).dblclick();
   await popup.waitForTimeout(800);
   await waitText(popup, "bob");
   assert.equal(context.pages().length, pagesBefore);
@@ -117,7 +130,7 @@ try {
   worker = await restarted;
   await extensionsPage.close();
   await feed.bringToFront();
-  await feed.waitForFunction(() => document.querySelectorAll(".xreader-ask").length === 2);
+  await feed.waitForFunction(() => document.querySelectorAll("[data-xreader-button]").length === 2);
   await popup.evaluate(() => history.pushState({}, "", "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08"));
   await popup.waitForTimeout(500);
   const afterReload = await storage(() => chrome.storage.local.get("session"));
@@ -126,9 +139,9 @@ try {
 
   const otherFeed = await context.newPage();
   await otherFeed.goto("https://x.com/notifications");
-  await otherFeed.waitForSelector(".xreader-ask");
+  await otherFeed.waitForSelector("[data-xreader-button]");
   const movedAfterReload = context.waitForEvent("page");
-  await otherFeed.locator(".xreader-ask").nth(1).click();
+  await otherFeed.locator("[data-xreader-button]").nth(1).click();
   const popupAfterMove = await movedAfterReload;
   await waitText(popupAfterMove);
   assert.equal(new URL(popupAfterMove.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
@@ -136,7 +149,7 @@ try {
   step("clicking from another tab keeps the same grok conversation");
 
   const backHome = context.waitForEvent("page");
-  await feed.locator(".xreader-ask").first().click();
+  await feed.locator("[data-xreader-button]").first().click();
   popup = await backHome;
   await waitText(popup);
   assert.equal(new URL(popup.url()).pathname, "/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08");
@@ -148,7 +161,7 @@ try {
   );
   await feed.waitForTimeout(2100);
   const navigated = popup.waitForURL((url) => url.pathname === "/i/grok");
-  await feed.locator(".xreader-ask").first().click();
+  await feed.locator("[data-xreader-button]").first().click();
   await navigated;
   await waitText(popup);
   assert.equal((await textOf(popup)).replace(/\n+/g, "\n").trim(), "理解https://x.com/alice/status/111");
@@ -157,26 +170,26 @@ try {
   step("expired session rotates to a new grok conversation with a notice");
 
   await storage(() => chrome.storage.local.set({ settings: { template: "解释：{url}", buttonLabel: "问Grok" } }));
-  await feed.waitForFunction(() => document.querySelectorAll(".xreader-ask")[1]?.textContent === "问Grok");
-  assert.equal(await feed.locator(".xreader-ask").first().getAttribute("title"), "问Grok（XReader）");
+  await feed.waitForFunction(() => document.querySelectorAll("[data-xreader-button]")[1]?.textContent === "问Grok");
+  assert.equal(await feed.locator("[data-xreader-button]").first().getAttribute("title"), "问Grok（XReader）");
   step("settings change relabels existing buttons live");
 
   await feed.reload();
-  await feed.waitForSelector(".xreader-ask");
-  assert.equal(await feed.locator(".xreader-ask").nth(1).textContent(), "问Grok");
+  await feed.waitForSelector("[data-xreader-button]");
+  assert.equal(await feed.locator("[data-xreader-button]").nth(1).textContent(), "问Grok");
   step("custom label applied after reload");
 
-  await feed.locator(".xreader-ask").nth(1).click();
+  await feed.locator("[data-xreader-button]").nth(1).click();
   await waitText(popup, "解释：");
   assert.match((await textOf(popup)).replace(/\n+/g, "\n").trim(), /解释：https:\/\/x\.com\/bob\/status\/222$/);
   step("custom prompt template used");
 
   const feed2 = await context.newPage();
   await feed2.goto("https://x.com/explore");
-  await feed2.waitForSelector(".xreader-ask");
+  await feed2.waitForSelector("[data-xreader-button]");
   const moved = context.waitForEvent("page");
   const oldClosed = popup.waitForEvent("close");
-  await feed2.locator(".xreader-ask").first().click();
+  await feed2.locator("[data-xreader-button]").first().click();
   const grok2 = await moved;
   await oldClosed;
   await waitText(grok2);
@@ -191,7 +204,7 @@ try {
   await grok2.close();
   await feed.waitForTimeout(2100);
   const reopened = context.waitForEvent("page");
-  await feed.locator(".xreader-ask").first().click();
+  await feed.locator("[data-xreader-button]").first().click();
   const popup2 = await reopened;
   await waitText(popup2);
   assert.equal((await textOf(popup2)).replace(/\n+/g, "\n").trim(), "理解https://x.com/alice/status/111");

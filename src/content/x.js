@@ -4,7 +4,7 @@ import { normalizeSettings } from "../lib/settings.js";
 function start() {
   let label = null;
 
-  for (const stale of document.querySelectorAll(".xreader-ask")) stale.remove();
+  for (const stale of document.querySelectorAll("[data-xreader-button], .xreader-ask")) stale.remove();
   for (const article of document.querySelectorAll("[data-xreader]")) delete article.dataset.xreader;
 
   function alive() {
@@ -21,7 +21,7 @@ function start() {
 
   function applySettings(settings) {
     label = normalizeSettings(settings).buttonLabel;
-    for (const button of document.querySelectorAll(".xreader-ask")) applyLabel(button, label);
+    for (const button of document.querySelectorAll("[data-xreader-button]")) applyLabel(button, label);
     scan();
   }
 

@@ -78,7 +78,7 @@ function iconSvg(doc) {
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
-    "stroke-width": "2",
+    "stroke-width": "1.75",
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
     width: "1em",
@@ -104,8 +104,9 @@ export function applyLabel(button, label) {
 function createButton(doc, grokButton, label) {
   const button = doc.createElement("button");
   button.type = "button";
+  button.dataset.xreaderButton = "";
   if (grokButton) {
-    button.className = `${grokButton.className} xreader-ask xreader-ask--icon`;
+    button.className = grokButton.className;
     const style = grokButton.getAttribute("style");
     if (style) button.setAttribute("style", style);
     button.dataset.xreaderStyle = "icon";
@@ -114,7 +115,7 @@ function createButton(doc, grokButton, label) {
     slot.appendChild(iconSvg(doc));
     button.appendChild(slot);
   } else {
-    button.className = "xreader-ask xreader-ask--text";
+    button.className = "xreader-text";
     button.dataset.xreaderStyle = "text";
   }
   applyLabel(button, label);
