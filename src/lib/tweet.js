@@ -41,6 +41,15 @@ function firstStatus(links) {
   return null;
 }
 
+export function findAvatar(article, statusUrl) {
+  const parsed = parseStatusUrl(statusUrl ?? "");
+  if (!parsed) return null;
+  const images = [...article.querySelectorAll('img[src*="/profile_images/"]')].filter((img) => !isNested(img, article));
+  const wanted = `@${parsed.user}`.toLowerCase();
+  const match = images.find((img) => (img.getAttribute("alt") ?? "").toLowerCase() === wanted) ?? (images.length === 1 ? images[0] : null);
+  return match?.getAttribute("src") ?? null;
+}
+
 export function findActionBar(article) {
   const groups = [...article.querySelectorAll('[role="group"]')].filter((g) => !isNested(g, article));
   const labelled = groups.find((g) => ACTION_LABEL.test(g.getAttribute("aria-label") ?? ""));
@@ -96,8 +105,8 @@ function iconSvg(doc) {
 }
 
 export function applyLabel(button, label) {
-  button.title = `${label}（XReader）`;
-  button.setAttribute("aria-label", `${label}（XReader）`);
+  button.title = `${label}（注疏）`;
+  button.setAttribute("aria-label", `${label}（注疏）`);
   if (button.dataset.xreaderStyle === "text") button.textContent = label;
 }
 
@@ -142,7 +151,7 @@ export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
       event.preventDefault();
       event.stopPropagation();
       const url = findStatusUrl(article, page());
-      if (url) onAsk(url);
+      if (url) onAsk(url, findAvatar(article, url));
     });
     if (grokButton) {
       const holder = grokButton.parentElement !== article && grokButton.parentElement?.children.length === 1 ? grokButton.parentElement : grokButton;

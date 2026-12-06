@@ -58,7 +58,7 @@ try {
     const grok = document.querySelector('[aria-label="Explain this post"]').parentElement;
     return { afterGrok: grok.nextElementSibling === ours, icon: Boolean(ours.querySelector("svg")), label: ours.getAttribute("aria-label") };
   });
-  assert.deepEqual(placement, { afterGrok: true, icon: true, label: "理解（XReader）" });
+  assert.deepEqual(placement, { afterGrok: true, icon: true, label: "理解（注疏）" });
   const looks = await feed.evaluate(() => {
     const style = document.createElement("style");
     style.textContent = ".xreader-ask { border: 1px solid rgb(83, 100, 113); padding: 2px 10px; margin-left: 8px; }";
@@ -171,7 +171,7 @@ try {
 
   await storage(() => chrome.storage.local.set({ settings: { template: "解释：{url}", buttonLabel: "问Grok" } }));
   await feed.waitForFunction(() => document.querySelectorAll("[data-xreader-button]")[1]?.textContent === "问Grok");
-  assert.equal(await feed.locator("[data-xreader-button]").first().getAttribute("title"), "问Grok（XReader）");
+  assert.equal(await feed.locator("[data-xreader-button]").first().getAttribute("title"), "问Grok（注疏）");
   step("settings change relabels existing buttons live");
 
   await feed.reload();
@@ -211,6 +211,28 @@ try {
   const { windowId } = await grokState();
   assert.equal(await storage((id) => chrome.windows.get(id).then((w) => w.type), windowId), "popup");
   step("popup display mode opens a separate docked window");
+
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/options.html`);
+  await options.waitForSelector("#stats-body:not([hidden])");
+  const counted = await options.evaluate(() => ({
+    today: Number(document.getElementById("kpi-today").textContent),
+    bubbles: [...document.querySelectorAll(".avatar-bubble")].map((a) => a.getAttribute("href")),
+    badge: null,
+  }));
+  counted.badge = await storage(() => chrome.action.getBadgeText({}));
+  assert.ok(counted.today >= 5, `today ${counted.today}`);
+  assert.equal(counted.badge, String(counted.today));
+  assert.deepEqual(counted.bubbles, ["https://x.com/alice", "https://x.com/bob"]);
+  await options.click('[data-tab="settings"]');
+  await options.waitForSelector('[data-view="settings"]:not([hidden])');
+  assert.equal(await options.isHidden('[data-view="overview"]'), true);
+  options.on("dialog", (dialog) => dialog.accept());
+  await options.click('[data-tab="overview"]');
+  await options.click("#clear-stats");
+  await options.waitForSelector("#stats-empty:not([hidden])");
+  assert.equal(await storage(() => chrome.action.getBadgeText({})), "");
+  step("options overview shows today's asks, author bubbles and the badge; clearing resets both");
   console.log("e2e passed");
 } finally {
   await context.close();

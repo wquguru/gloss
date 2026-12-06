@@ -47,7 +47,8 @@ describe("planNavigation", () => {
   });
   it("starts fresh without a session and does not flag rotation", () => {
     expect(planNavigation(null, 0, 12)).toEqual({ targetUrl: GROK_HOME, fresh: false, session: emptySession(0) });
-    expect(planNavigation(emptySession(0), 1, 12)).toMatchObject({ targetUrl: GROK_HOME, fresh: false });
+    const waiting = { ...emptySession(0), asks: 2 };
+    expect(planNavigation(waiting, 1, 12)).toEqual({ targetUrl: GROK_HOME, fresh: false, session: waiting });
   });
 });
 
@@ -65,20 +66,22 @@ describe("sameDestination", () => {
 
 describe("recordConversation", () => {
   it("starts the clock when the first conversation appears", () => {
-    expect(recordConversation(null, conv, 5)).toEqual({ conversationUrl: conv, startedAt: 5 });
+    expect(recordConversation(null, conv, 5)).toEqual({ conversationUrl: conv, startedAt: 5, asks: 0 });
   });
   it("keeps the same session object for the same conversation", () => {
     const session = { conversationUrl: conv, startedAt: 1 };
     expect(recordConversation(session, `${conv}?x=1`, 9)).toBe(session);
   });
   it("fills an intentionally empty session", () => {
-    expect(recordConversation(emptySession(1), conv, 7)).toEqual({ conversationUrl: conv, startedAt: 7 });
+    expect(recordConversation(emptySession(1), conv, 7)).toEqual({ conversationUrl: conv, startedAt: 7, asks: 0 });
+    expect(recordConversation({ ...emptySession(1), asks: 3 }, conv, 7)).toEqual({ conversationUrl: conv, startedAt: 7, asks: 3 });
   });
   it("adopts a different conversation and ignores non conversation urls", () => {
     const session = { conversationUrl: conv, startedAt: 1 };
     expect(recordConversation(session, "https://x.com/i/grok/c/new", 9)).toEqual({
       conversationUrl: "https://x.com/i/grok/c/new",
       startedAt: 9,
+      asks: 0,
     });
     expect(recordConversation(session, GROK_HOME, 9)).toBe(session);
   });

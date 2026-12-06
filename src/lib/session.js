@@ -32,7 +32,8 @@ export function planNavigation(session, now, hours) {
   if (isActive(session, now, hours)) {
     return { targetUrl: session.conversationUrl, fresh: false, session };
   }
-  return { targetUrl: GROK_HOME, fresh: Boolean(session?.conversationUrl), session: emptySession(now) };
+  const waiting = session && !session.conversationUrl ? session : null;
+  return { targetUrl: GROK_HOME, fresh: Boolean(session?.conversationUrl), session: waiting ?? emptySession(now) };
 }
 
 export function emptySession(now) {
@@ -50,5 +51,6 @@ export function recordConversation(session, href, now) {
   const id = conversationIdFrom(href);
   if (!id) return session;
   if (session?.conversationUrl && conversationIdFrom(session.conversationUrl) === id) return session;
-  return { conversationUrl: href, startedAt: now };
+  const carried = session && !session.conversationUrl ? session.asks ?? 0 : 0;
+  return { conversationUrl: href, startedAt: now, asks: carried };
 }

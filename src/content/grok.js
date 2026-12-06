@@ -19,7 +19,7 @@ function start() {
       () => true,
       () => false,
     );
-    toast(copied ? `XReader：${reason}，问题已复制，请粘贴到 Grok 输入框` : `XReader：${reason}，请手动输入：${text}`);
+    toast(copied ? `注疏：${reason}，问题已复制，请粘贴到 Grok 输入框` : `注疏：${reason}，请手动输入：${text}`);
   }
 
   async function deliver() {
@@ -29,7 +29,7 @@ function start() {
     const composer = await waitFor(() => (isGrokPage(location.href) ? findComposer(document) : null));
     if (!composer) return copyFallback(pending.text, "没找到 Grok 输入框");
     if (fillComposer(composer, pending.text) == null) return copyFallback(pending.text, "无法自动填入");
-    if (pending.fresh) toast(`XReader：上个会话已超过 ${pending.rotateHours} 小时，已开启新会话`);
+    if (pending.fresh) toast(`注疏：上个会话已超过 ${pending.rotateHours} 小时，已开启新会话`);
   }
 
   chrome.runtime.onMessage.addListener((message) => {

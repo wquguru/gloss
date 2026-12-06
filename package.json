@@ -1,9 +1,9 @@
 {
-  "name": "xreader",
-  "version": "0.6.0",
+  "name": "gloss",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "Chrome extension: one-click ask Grok about a post on x.com",
+  "description": "Gloss (注疏): ask Grok about any post on x.com, side by side",
   "scripts": {
     "build": "node scripts/build.js",
     "lint": "eslint . && node scripts/check-comments.js",

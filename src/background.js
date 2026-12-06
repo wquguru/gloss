@@ -4,7 +4,14 @@ const controller = createController({
   storage: chrome.storage.local,
   tabs: chrome.tabs,
   windows: chrome.windows,
+  action: chrome.action,
 });
+
+chrome.alarms.create("xreader-badge", { periodInMinutes: 15 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "xreader-badge") controller.refreshBadge();
+});
+chrome.runtime.onStartup.addListener(() => controller.refreshBadge());
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   controller.handleMessage(message, sender).then(
@@ -33,6 +40,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.runtime.onInstalled.addListener(async (details) => {
   const tabs = await chrome.tabs.query({ url: "https://x.com/*" });
   controller.trace("installed", { reason: details.reason, version: chrome.runtime.getManifest().version, xTabs: tabs.length });
+  controller.refreshBadge();
   for (const tab of tabs) {
     const file = new URL(tab.url).pathname.startsWith("/i/grok") ? "grok.js" : "x.js";
     chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [file] }).catch(() => {});

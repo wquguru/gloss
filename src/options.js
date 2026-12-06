@@ -1,12 +1,28 @@
 import { DEFAULT_SETTINGS, normalizeSettings } from "./lib/settings.js";
 import { buildPrompt } from "./lib/tweet.js";
-import { ROTATE_PRESETS, SAMPLE_URL, TEMPLATE_PRESETS, formatTrace, sessionView } from "./lib/options-view.js";
+import {
+  ROTATE_PRESETS,
+  SAMPLE_URL,
+  TEMPLATE_PRESETS,
+  WEEKDAYS,
+  barHeights,
+  colorFor,
+  formatTrace,
+  heatLevel,
+  initialOf,
+  kpiView,
+  relativeTime,
+  sessionView,
+  shortDate,
+} from "./lib/options-view.js";
+import { packBubbles } from "./lib/stats.js";
 
 const form = document.getElementById("settings");
 const fields = Object.keys(DEFAULT_SETTINGS);
 const $ = (id) => document.getElementById(id);
 let current = { ...DEFAULT_SETTINGS };
 let session = null;
+let stats = null;
 let toastTimer = null;
 let saveTimer = null;
 
@@ -70,16 +86,150 @@ function renderStatus() {
   if (view.url) open.href = view.url;
 }
 
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "style") Object.assign(node.style, value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+
+function avatarNode(author, size) {
+  const holder = el("span", { textContent: initialOf(author.handle) });
+  holder.style.background = colorFor(author.handle);
+  holder.style.fontSize = `${Math.max(11, Math.round(size * 0.36))}px`;
+  if (author.avatar) {
+    const img = el("img", { alt: "", src: author.avatar, referrerPolicy: "no-referrer", loading: "lazy", decoding: "async" });
+    img.addEventListener("error", () => img.remove());
+    holder.append(img);
+  }
+  return holder;
+}
+
+function renderBars() {
+  const bars = barHeights(stats.last30);
+  $("bars").replaceChildren(
+    ...bars.map((d) =>
+      el("div", {
+        className: "bar",
+        style: { height: `${d.percent}%` },
+        dataset: { today: String(d.today), zero: String(d.count === 0), tip: `${shortDate(d.key)} · ${d.count} 次` },
+      }),
+    ),
+  );
+  $("bars-axis").replaceChildren(el("span", { textContent: shortDate(stats.last30[0].key) }), el("span", { textContent: `今天 · ${stats.today} 次` }));
+}
+
+function renderHeatmap() {
+  const max = Math.max(0, ...stats.heatmap.flat());
+  const cells = [];
+  stats.heatmap.forEach((row, weekday) => {
+    cells.push(el("span", { className: "day", textContent: `周${WEEKDAYS[weekday]}` }));
+    row.forEach((value, hour) =>
+      cells.push(el("i", { className: "cell", title: `周${WEEKDAYS[weekday]} ${hour}:00 · ${value} 次`, dataset: { level: String(heatLevel(value, max)) } })),
+    );
+  });
+  cells.push(el("span"));
+  for (const hour of [0, 6, 12, 18]) cells.push(el("span", { className: "hour", textContent: `${hour}时` }));
+  $("heatmap").replaceChildren(...cells);
+  const persona = stats.persona;
+  $("persona").hidden = !persona;
+  $("persona-label").textContent = persona?.label ?? "";
+  $("persona-detail").textContent = persona?.detail ?? "再多问几次，就能看出你在什么时候最勤快。";
+}
+
+function renderBubbles() {
+  const box = $("bubbles");
+  const tip = $("bubble-tip");
+  tip.hidden = true;
+  const width = box.clientWidth || 552;
+  const placed = packBubbles(stats.topAuthors, width, box.clientHeight || 340);
+  const nodes = placed.map((author) => {
+    const size = author.r * 2;
+    const link = el("a", {
+      className: "avatar-bubble",
+      href: `https://x.com/${author.handle}`,
+      target: "_blank",
+      rel: "noreferrer",
+      ariaLabel: `@${author.handle}，${author.count} 次`,
+      style: { left: `${author.x - author.r}px`, top: `${author.y - author.r}px`, width: `${size}px`, height: `${size}px` },
+    });
+    const face = avatarNode(author, size);
+    face.style.cssText += ";position:absolute;inset:0;display:grid;place-items:center";
+    link.append(face);
+    const show = () => {
+      tip.textContent = "";
+      tip.append(el("b", { textContent: `@${author.handle}` }), ` · ${author.count} 次 · 最近一次 ${relativeTime(author.last, Date.now())}`);
+      tip.style.left = `${Math.min(Math.max(author.x, 100), width - 100)}px`;
+      tip.style.top = `${Math.max(author.y - author.r - 8, 36)}px`;
+      tip.hidden = false;
+    };
+    link.addEventListener("mouseenter", show);
+    link.addEventListener("focus", show);
+    link.addEventListener("mouseleave", () => (tip.hidden = true));
+    link.addEventListener("blur", () => (tip.hidden = true));
+    return link;
+  });
+  box.replaceChildren(...nodes, tip);
+  $("top-authors").replaceChildren(
+    ...stats.topAuthors.slice(0, 3).map((author, i) => {
+      const mini = avatarNode(author, 24);
+      mini.className = "mini";
+      return el("a", { className: "author-chip", href: `https://x.com/${author.handle}`, target: "_blank", rel: "noreferrer" }, [
+        mini,
+        el("span", { textContent: `${i + 1}. @${author.handle}` }),
+        el("span", { textContent: `${author.count}` }),
+      ]);
+    }),
+  );
+}
+
+function renderStats() {
+  if (!stats) return;
+  $("stats-empty").hidden = !stats.empty;
+  $("stats-body").hidden = stats.empty;
+  if (stats.empty) return;
+  const k = kpiView(stats);
+  $("kpi-today").textContent = k.today;
+  $("kpi-today-sub").textContent = k.todaySub;
+  $("kpi-today-sub").dataset.trend = k.todayTrend;
+  $("kpi-week").textContent = k.week;
+  $("kpi-week-sub").textContent = k.weekSub;
+  $("kpi-total").textContent = k.total;
+  $("kpi-total-sub").textContent = k.totalSub;
+  $("kpi-streak").textContent = k.streak;
+  $("kpi-streak-sub").textContent = k.streakSub;
+  renderBars();
+  renderHeatmap();
+  if (!document.querySelector('[data-view="overview"]').hidden) renderBubbles();
+}
+
+function showTab() {
+  const name = location.hash === "#settings" ? "settings" : "overview";
+  for (const view of document.querySelectorAll("[data-view]")) view.hidden = view.dataset.view !== name;
+  for (const tab of document.querySelectorAll("[data-tab]")) {
+    if (tab.dataset.tab === name) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  }
+  if (name === "overview") renderStats();
+}
+
 async function refresh({ withForm = false } = {}) {
   const status = await chrome.runtime.sendMessage({ type: "xreader:status" });
   session = status.session;
   current = status.settings;
+  stats = status.stats;
   if (withForm) {
     for (const name of fields) form.elements[name].value = current[name];
     renderLive();
   }
   renderChips();
   renderStatus();
+  renderStats();
   $("diagnostics").textContent = [
     `version ${chrome.runtime.getManifest().version}`,
     `grok ${JSON.stringify(status.grok)}`,
@@ -112,6 +262,15 @@ $("reset").addEventListener("click", async () => {
   toast("下次提问将开启新会话");
 });
 
+$("clear-stats").addEventListener("click", async () => {
+  if (!confirm("清空全部统计？设置和会话不受影响。")) return;
+  stats = await chrome.runtime.sendMessage({ type: "xreader:clear-stats" });
+  renderStats();
+  toast("统计已清空");
+});
+
+window.addEventListener("hashchange", showTab);
+
 $("copy-diagnostics").addEventListener("click", async (event) => {
   event.preventDefault();
   await navigator.clipboard.writeText($("diagnostics").textContent);
@@ -119,9 +278,10 @@ $("copy-diagnostics").addEventListener("click", async (event) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.session || changes.trace || changes.grok)) refresh();
+  if (area === "local" && (changes.session || changes.trace || changes.grok || changes.stats)) refresh();
 });
 
 $("version").textContent = `v${chrome.runtime.getManifest().version}`;
 setInterval(renderStatus, 30 * 1000);
+showTab();
 refresh({ withForm: true });

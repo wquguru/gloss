@@ -58,3 +58,33 @@ describe("formatTrace", () => {
     expect(text).toContain('ask  {"tabId":1}');
   });
 });
+
+describe("stats view helpers", () => {
+  it("derives colors and initials deterministically", async () => {
+    const { colorFor, initialOf, BUBBLE_COLORS } = await import("../../src/lib/options-view.js");
+    expect(colorFor("gm365")).toBe(colorFor("gm365"));
+    expect(BUBBLE_COLORS).toContain(colorFor("x"));
+    expect(initialOf("_alice")).toBe("A");
+    expect(initialOf("__")).toBe("_");
+  });
+
+  it("buckets heat levels and scales bars", async () => {
+    const { heatLevel, barHeights } = await import("../../src/lib/options-view.js");
+    expect([0, 1, 5, 10].map((v) => heatLevel(v, 10))).toEqual([0, 1, 2, 4]);
+    expect(heatLevel(3, 0)).toBe(0);
+    expect(barHeights([{ count: 0 }, { count: 5 }, { count: 10 }]).map((d) => d.percent)).toEqual([3, 50, 100]);
+    expect(barHeights([{ count: 0 }])[0].percent).toBe(3);
+  });
+
+  it("formats dates, relative times and kpis", async () => {
+    const { shortDate, relativeTime, kpiView } = await import("../../src/lib/options-view.js");
+    expect(shortDate("2026-12-06")).toBe("12月6日");
+    expect(relativeTime(0, 1)).toBe("");
+    expect(relativeTime(1000, 2 * 3600 * 1000)).toBe("1 小时前");
+    expect(relativeTime(1000, 1000)).toBe("刚刚");
+    expect(relativeTime(1, 3 * 86400 * 1000)).toBe("2 天前");
+    const k = kpiView({ today: 7, yesterday: 5, week: 41, weekAverage: 5.9, total: 386, totalSessions: 54, streak: 12, longestStreak: 19 });
+    expect(k).toMatchObject({ todaySub: "比昨天多 2", todayTrend: "up", weekSub: "日均 5.9", totalSub: "54 个会话", streakSub: "最长 19 天" });
+    expect(kpiView({ today: 1, yesterday: 3, week: 0, weekAverage: 0, total: 0, totalSessions: 0, streak: 0, longestStreak: 0 }).todaySub).toBe("比昨天少 2");
+  });
+});

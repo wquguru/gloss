@@ -61,9 +61,9 @@ describe("controller", () => {
     fakes = createFakes();
     clock = 1_000_000;
     controller = createController({ ...fakes, now: () => clock });
-    askLater = (url, sender) => {
+    askLater = (url, sender, avatar) => {
       clock += DUPLICATE_ASK_MS;
-      return controller.ask(url, sender);
+      return controller.ask(url, sender, avatar);
     };
   });
 
@@ -132,7 +132,7 @@ describe("controller", () => {
     const { tabId } = await askLater(STATUS, SENDER);
     const conv = "https://x.com/i/grok/c/abc";
     await controller.handleMessage({ type: "xreader:conversation", url: conv }, { tab: { id: tabId } });
-    expect(fakes.storage.data.session).toEqual({ conversationUrl: conv, startedAt: clock });
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: conv, startedAt: clock });
     fakes.tabs.byId.get(tabId).url = conv;
     clock += HOUR;
     const second = await askLater("https://x.com/bob/status/222", SENDER);
@@ -146,7 +146,7 @@ describe("controller", () => {
   it("ignores conversation reports from other tabs", async () => {
     await askLater(STATUS, SENDER);
     await controller.onConversation(12345, "https://x.com/i/grok/c/zzz");
-    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: null, startedAt: clock });
   });
 
   it("rotates to a new conversation after the configured hours", async () => {
@@ -161,7 +161,7 @@ describe("controller", () => {
     const rotated = await askLater(STATUS, SENDER);
     expect(rotated).toMatchObject({ targetUrl: GROK_HOME, fresh: true, reused: true });
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME, active: true });
-    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: null, startedAt: clock });
     expect(fakes.storage.data.pending).toMatchObject({ fresh: true, rotateHours: 24 });
     expect((await askLater(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
   });
@@ -192,7 +192,7 @@ describe("controller", () => {
     fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08";
     const result = await askLater(STATUS, SENDER);
     expect(result).toMatchObject({ targetUrl: "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08", fresh: false });
-    expect(fakes.storage.data.session).toEqual({
+    expect(fakes.storage.data.session).toMatchObject({
       conversationUrl: "https://x.com/i/grok/c/c440c3f5-cc1e-459b-9ca0-e64d60499d08",
       startedAt: clock,
     });
@@ -228,7 +228,7 @@ describe("controller", () => {
     await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
     fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/abc";
     await controller.handleMessage({ type: "xreader:new-session" }, {});
-    expect(fakes.storage.data.session).toEqual({ conversationUrl: null, startedAt: clock });
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: null, startedAt: clock });
     expect((await askLater(STATUS, SENDER)).targetUrl).toBe(GROK_HOME);
     expect(fakes.tabs.update).toHaveBeenCalledWith(tabId, { url: GROK_HOME });
   });
@@ -240,6 +240,39 @@ describe("controller", () => {
     expect(fakes.windows.create).toHaveBeenCalledTimes(1);
     expect(fakes.tabs.sendMessage).not.toHaveBeenCalled();
     expect(fakes.storage.data.pending).toBeUndefined();
+  });
+
+  it("counts asks per session, carrying asks made before grok assigned a conversation", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    await askLater("https://x.com/bob/status/222", SENDER);
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: null, asks: 2 });
+    await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: "https://x.com/i/grok/c/abc", asks: 2 });
+    fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok/c/abc";
+    await askLater(STATUS, SENDER);
+    expect(fakes.storage.data.session.asks).toBe(3);
+  });
+
+  it("records statistics, avatars and sessions, and drives the toolbar badge", async () => {
+    const action = { setBadgeText: vi.fn(async () => {}), setBadgeBackgroundColor: vi.fn(async () => {}), setTitle: vi.fn(async () => {}) };
+    controller = createController({ ...fakes, action, now: () => clock });
+    const avatar = "https://pbs.twimg.com/profile_images/1/a_normal.jpg";
+    const { tabId } = await askLater(STATUS, SENDER, avatar);
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "1" });
+    expect(action.setTitle).toHaveBeenLastCalledWith({ title: "注疏：今天 1 次 · 连续 1 天" });
+    await controller.onConversation(tabId, "https://x.com/i/grok/c/abc");
+    const status = await controller.handleMessage({ type: "xreader:status" }, {});
+    expect(status.stats).toMatchObject({ today: 1, total: 1, totalSessions: 1 });
+    expect(status.stats.topAuthors[0]).toMatchObject({ handle: "alice", count: 1, avatar: "https://pbs.twimg.com/profile_images/1/a_x96.jpg" });
+    const cleared = await controller.handleMessage({ type: "xreader:clear-stats" }, {});
+    expect(cleared).toMatchObject({ empty: true, today: 0 });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("passes the avatar from the ask message and ignores unsafe ones", async () => {
+    clock += DUPLICATE_ASK_MS;
+    await controller.handleMessage({ type: "xreader:ask", url: STATUS, avatar: "https://evil.com/x.jpg" }, { tab: SENDER });
+    expect(fakes.storage.data.stats.people.alice.avatar).toBeNull();
   });
 
   it("keeps a bounded trace of what happened", async () => {
@@ -286,9 +319,9 @@ describe("controller split mode", () => {
       return splitId;
     });
     controller = createController({ ...fakes, now: () => clock });
-    askLater = (url, sender) => {
+    askLater = (url, sender, avatar) => {
       clock += DUPLICATE_ASK_MS;
-      return controller.ask(url, sender);
+      return controller.ask(url, sender, avatar);
     };
   });
 

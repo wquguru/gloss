@@ -1,25 +1,52 @@
 {
   "manifest_version": 3,
-  "name": "XReader",
-  "version": "0.6.0",
-  "description": "在 x.com 推文旁加一个按钮，一键把推文链接交给停靠在旁边的 Grok 窗口。",
-  "permissions": ["storage", "scripting"],
-  "host_permissions": ["https://x.com/*"],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_title": "XReader：打开 Grok 窗口" },
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_shortName__",
+  "version": "0.7.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "zh_CN",
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://x.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "__MSG_actionTitle__"
+  },
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://x.com/*"],
-      "exclude_matches": ["https://x.com/i/grok*"],
-      "js": ["x.js"],
-      "css": ["xreader.css"],
+      "matches": [
+        "https://x.com/*"
+      ],
+      "exclude_matches": [
+        "https://x.com/i/grok*"
+      ],
+      "js": [
+        "x.js"
+      ],
+      "css": [
+        "xreader.css"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://x.com/i/grok*"],
-      "js": ["grok.js"],
-      "css": ["xreader.css"],
+      "matches": [
+        "https://x.com/i/grok*"
+      ],
+      "js": [
+        "grok.js"
+      ],
+      "css": [
+        "xreader.css"
+      ],
       "run_at": "document_idle"
     }
   ]

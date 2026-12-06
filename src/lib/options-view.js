@@ -65,3 +65,56 @@ export function formatTrace(entries) {
     .map(({ at, event, ...rest }) => `${new Date(at).toLocaleTimeString()}  ${event}  ${JSON.stringify(rest)}`)
     .join("\n");
 }
+
+export const BUBBLE_COLORS = ["#1d9bf0", "#7856ff", "#00ba7c", "#f91880", "#ff7a00", "#ffd400"];
+export const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+
+export function colorFor(handle) {
+  let hash = 0;
+  for (const ch of handle) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return BUBBLE_COLORS[hash % BUBBLE_COLORS.length];
+}
+
+export function initialOf(handle) {
+  return (handle.match(/[a-z0-9]/i)?.[0] ?? handle[0] ?? "?").toUpperCase();
+}
+
+export function heatLevel(value, max) {
+  if (!value || !max) return 0;
+  return Math.min(4, Math.max(1, Math.ceil((value / max) * 4)));
+}
+
+export function barHeights(days) {
+  const max = Math.max(0, ...days.map((d) => d.count));
+  return days.map((d) => ({ ...d, percent: max ? Math.max(3, Math.round((d.count / max) * 100)) : 3 }));
+}
+
+export function shortDate(key) {
+  const [, m, d] = key.split("-").map(Number);
+  return `${m}月${d}日`;
+}
+
+export function relativeTime(ms, now) {
+  if (!ms) return "";
+  const minutes = Math.floor((now - ms) / 60000);
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  return `${Math.floor(hours / 24)} 天前`;
+}
+
+export function kpiView(stats) {
+  const diff = stats.today - stats.yesterday;
+  return {
+    today: String(stats.today),
+    todaySub: diff > 0 ? `比昨天多 ${diff}` : diff < 0 ? `比昨天少 ${-diff}` : "与昨天持平",
+    todayTrend: diff > 0 ? "up" : "flat",
+    week: String(stats.week),
+    weekSub: `日均 ${stats.weekAverage}`,
+    total: String(stats.total),
+    totalSub: `${stats.totalSessions} 个会话`,
+    streak: String(stats.streak),
+    streakSub: `最长 ${stats.longestStreak} 天`,
+  };
+}

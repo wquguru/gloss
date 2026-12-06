@@ -11,8 +11,8 @@ function start() {
     return Boolean(chrome.runtime?.id);
   }
 
-  function ask(url) {
-    if (alive()) chrome.runtime.sendMessage({ type: "xreader:ask", url }).catch(() => {});
+  function ask(url, avatar) {
+    if (alive()) chrome.runtime.sendMessage({ type: "xreader:ask", url, avatar }).catch(() => {});
   }
 
   function scan() {

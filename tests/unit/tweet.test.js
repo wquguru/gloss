@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
+import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findAvatar, findGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
 
 const tweetHtml = (user, id, extra = "") => `
   <article data-testid="tweet">
@@ -61,7 +61,7 @@ describe("decorateTweets", () => {
     expect(buttons).toHaveLength(2);
     expect(buttons[0].textContent).toBe("理解");
     buttons[1].click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/bob/status/222");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/bob/status/222", null);
   });
 
   it("skips articles without an action bar", () => {
@@ -76,7 +76,7 @@ describe("decorateTweets", () => {
     decorateTweets(document, { label: "理解", onAsk });
     document.querySelector("article a[href*=status]").setAttribute("href", "/carol/status/333");
     document.querySelector("[data-xreader-button]").click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/carol/status/333");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/carol/status/333", null);
   });
 });
 
@@ -100,7 +100,7 @@ describe("redesigned x.com markup", () => {
     const button = document.querySelector("[data-xreader-button]");
     expect(button.parentElement.getAttribute("aria-label")).toMatch(/replies/);
     button.click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/777");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/777", null);
   });
 
   it("ignores links inside a quoted post", () => {
@@ -118,7 +118,7 @@ describe("redesigned x.com markup", () => {
     const pageUrl = () => "https://x.com/gm365/status/2129354313881489510";
     expect(decorateTweets(document, { label: "理解", onAsk, pageUrl })).toBe(1);
     document.querySelector("[data-xreader-button]").click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129354313881489510");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129354313881489510", null);
   });
 
   it("uses the page url only for the first post, never for replies below it", () => {
@@ -138,7 +138,7 @@ describe("redesigned x.com markup", () => {
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
     expect(document.querySelectorAll("[data-xreader-button]")).toHaveLength(1);
     document.querySelector("[data-xreader-button]").click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/a/status/1");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/a/status/1", null);
     document.body.innerHTML = redesigned({ user: "a", id: "1", analytics: false });
     expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(0);
   });
@@ -180,10 +180,10 @@ describe("placement next to the native Grok button", () => {
     expect(ours.getAttribute("style")).toBe("border-radius:9999px");
     expect(ours.querySelector("svg")).not.toBeNull();
     expect(ours.querySelector('svg[data-icon="icon-logo-grok"]')).toBeNull();
-    expect(ours.getAttribute("aria-label")).toBe("理解（XReader）");
+    expect(ours.getAttribute("aria-label")).toBe("理解（注疏）");
     expect(document.querySelector('[role="group"] [data-xreader-button]')).toBeNull();
     ours.click();
-    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129211334151836103");
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/2129211334151836103", null);
   });
 
   it("finds the grok button by icon in any ui language", () => {
@@ -204,7 +204,7 @@ describe("placement next to the native Grok button", () => {
     decorateTweets(document, { label: "理解", onAsk: () => {} });
     const ours = document.querySelector("[data-xreader-button]");
     applyLabel(ours, "问Grok");
-    expect(ours.title).toBe("问Grok（XReader）");
+    expect(ours.title).toBe("问Grok（注疏）");
     expect(ours.querySelector("svg")).not.toBeNull();
   });
 });
@@ -215,5 +215,31 @@ describe("immunity to stale stylesheets", () => {
     decorateTweets(document, { label: "理解", onAsk: () => {} });
     expect(document.querySelector(".xreader-ask")).toBeNull();
     expect(document.querySelector("[data-xreader-button]")).not.toBeNull();
+  });
+});
+
+describe("findAvatar", () => {
+  const AV = "https://pbs.twimg.com/profile_images/2102056822043824128/v2BPOSWh_normal.jpg";
+  it("matches the author's avatar by alt, ignoring quoted posts", () => {
+    document.body.innerHTML = `<article>
+      <a href="/gm365"><img alt="@gm365" src="${AV}"></a>
+      <div role="link"><img alt="@other" src="https://pbs.twimg.com/profile_images/9/o_normal.jpg"></div>
+    </article>`;
+    expect(findAvatar(document.querySelector("article"), "https://x.com/gm365/status/1")).toBe(AV);
+    expect(findAvatar(document.querySelector("article"), "https://x.com/GM365/status/1")).toBe(AV);
+  });
+  it("uses a lone avatar, and gives up when ambiguous", () => {
+    document.body.innerHTML = `<article><img alt="" src="${AV}"></article>`;
+    expect(findAvatar(document.querySelector("article"), "https://x.com/a/status/1")).toBe(AV);
+    document.body.innerHTML = `<article><img alt="" src="${AV}"><img alt="" src="${AV}"></article>`;
+    expect(findAvatar(document.querySelector("article"), "https://x.com/a/status/1")).toBeNull();
+    expect(findAvatar(document.querySelector("article"), "nope")).toBeNull();
+  });
+  it("hands the avatar to onAsk", () => {
+    document.body.innerHTML = `<article><img alt="@gm365" src="${AV}"><div role="group" aria-label="1 reply"><a href="/gm365/status/5/analytics">v</a></div></article>`;
+    const onAsk = vi.fn();
+    decorateTweets(document, { label: "理解", onAsk });
+    document.querySelector("[data-xreader-button]").click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/5", AV);
   });
 });

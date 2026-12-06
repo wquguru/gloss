@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "注疏 · Grok 解读 X 帖子"
+  },
+  "shortName": {
+    "message": "注疏"
+  },
+  "extDescription": {
+    "message": "在 x.com 每条帖子旁加一个按钮，点一下 Grok 在旁边分屏打开，填好问题，由你按回车发送。"
+  },
+  "actionTitle": {
+    "message": "注疏：打开 Grok"
+  }
+}

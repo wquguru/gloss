@@ -1,4 +1,5 @@
-import { buildPrompt } from "./tweet.js";
+import { buildPrompt, parseStatusUrl } from "./tweet.js";
+import { badgeFor, emptyStats, recordAsk, recordSession, summarize } from "./stats.js";
 import { GROK_HOME, conversationIdFrom, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
 import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
@@ -8,7 +9,29 @@ export const TRACE_LIMIT = 40;
 export const DUPLICATE_ASK_MS = 2000;
 const SPLIT_NONE = -1;
 
-export function createController({ storage, tabs, windows, now = () => Date.now() }) {
+export function createController({ storage, tabs, windows, action = null, now = () => Date.now() }) {
+  async function statsSummary() {
+    const { stats } = await storage.get("stats");
+    return summarize(stats, now());
+  }
+
+  async function refreshBadge() {
+    if (!action) return null;
+    const badge = badgeFor(await statsSummary());
+    await Promise.all([
+      action.setBadgeText({ text: badge.text }),
+      action.setBadgeBackgroundColor({ color: "#1d9bf0" }),
+      action.setTitle({ title: badge.title }),
+    ]).catch(() => {});
+    return badge;
+  }
+
+  async function updateStats(change) {
+    const { stats } = await storage.get("stats");
+    await storage.set({ stats: change(stats) });
+    await refreshBadge();
+  }
+
   let traceQueue = Promise.resolve();
 
   function trace(event, data = {}) {
@@ -136,27 +159,29 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     return run;
   }
 
-  function ask(statusUrl, senderTab) {
+  function ask(statusUrl, senderTab, avatar = null) {
     return serialized(async () => {
       if (lastAsk.url === statusUrl && now() - lastAsk.at < DUPLICATE_ASK_MS) {
         await trace("ask-duplicate-ignored", { url: statusUrl });
         return { ignored: true };
       }
       lastAsk = { url: statusUrl, at: now() };
-      return askNow(statusUrl, senderTab);
+      return askNow(statusUrl, senderTab, avatar);
     });
   }
 
-  async function askNow(statusUrl, senderTab) {
+  async function askNow(statusUrl, senderTab, avatar) {
     const settings = await loadSettings();
     const session = await currentSession();
     const plan = planNavigation(session, now(), settings.rotateHours);
     const text = buildPrompt(settings.template, statusUrl);
+    const handle = parseStatusUrl(statusUrl)?.user ?? null;
     await storage.set({
-      session: plan.session,
+      session: { ...plan.session, asks: (plan.session.asks ?? 0) + 1 },
       pending: { text, fresh: plan.fresh, rotateHours: settings.rotateHours, createdAt: now() },
     });
     await trace("ask", { senderTabId: senderTab?.id ?? null, session: session?.conversationUrl ?? null, target: plan.targetUrl });
+    await updateStats((stats) => recordAsk(stats, { now: now(), handle, avatar }));
     const result = await show(plan.targetUrl, senderTab, settings, true);
     await trace("shown", { mode: result.mode, tabId: result.tabId, reused: result.reused });
     return { ...result, targetUrl: plan.targetUrl, fresh: plan.fresh, text };
@@ -200,6 +225,7 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
     if (next !== session) {
       await storage.set({ session: next });
       await trace("conversation-recorded", { source, tabId: senderTabId, url: href });
+      await updateStats((stats) => recordSession(stats, now()));
     }
     return next ?? null;
   }
@@ -225,7 +251,11 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
   async function handleMessage(message, sender) {
     switch (message?.type) {
       case "xreader:ask":
-        return ask(message.url, sender.tab);
+        return ask(message.url, sender.tab, message.avatar ?? null);
+      case "xreader:clear-stats":
+        await storage.set({ stats: emptyStats(now()) });
+        await refreshBadge();
+        return statsSummary();
       case "xreader:take":
         return takePending(sender.tab?.id);
       case "xreader:conversation":
@@ -234,12 +264,18 @@ export function createController({ storage, tabs, windows, now = () => Date.now(
         return newSession();
       case "xreader:status": {
         const { session, grok, trace: entries } = await storage.get(["session", "grok", "trace"]);
-        return { session: session ?? null, grok: grok ?? null, trace: entries ?? [], settings: await loadSettings() };
+        return {
+          session: session ?? null,
+          grok: grok ?? null,
+          trace: entries ?? [],
+          settings: await loadSettings(),
+          stats: await statsSummary(),
+        };
       }
       default:
         return null;
     }
   }
 
-  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace };
+  return { ask, open, takePending, onConversation, newSession, onTabRemoved, onWindowRemoved, handleMessage, trace, refreshBadge };
 }

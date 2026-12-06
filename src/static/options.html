@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>XReader 设置</title>
+    <title>注疏 设置</title>
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
@@ -18,12 +18,19 @@
             </svg>
           </div>
           <div>
-            <h1>XReader</h1>
-            <p class="tagline">一键把推文交给 Grok 理解</p>
+            <h1>注疏</h1>
+            <p class="tagline">给每条推文作注疏</p>
           </div>
         </div>
         <span class="pill" id="version"></span>
       </header>
+
+      <nav class="tabs" aria-label="页面切换">
+        <a href="#overview" data-tab="overview">概览</a>
+        <a href="#settings" data-tab="settings">设置</a>
+      </nav>
+
+      <div class="view" data-view="overview">
 
       <section class="card status" id="status-card" data-state="none">
         <div class="status-main">
@@ -42,6 +49,65 @@
         </div>
       </section>
 
+      <section class="card empty" id="stats-empty" hidden>
+        <div class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 15l4-4 3 3 5-6"></path></svg>
+        </div>
+        <h2>还没有统计</h2>
+        <p class="muted">去 x.com 点任意帖子右上角的灯泡，第一次提问后，这里会出现你的趋势、勤快度和常问博主。</p>
+        <a class="btn primary" href="https://x.com/home" target="_blank" rel="noreferrer">去刷推</a>
+      </section>
+
+      <div id="stats-body" hidden>
+        <section class="kpis" aria-label="核心数字">
+          <div class="kpi"><span class="kpi-label">今天</span><strong id="kpi-today">0</strong><span class="kpi-sub" id="kpi-today-sub"></span></div>
+          <div class="kpi"><span class="kpi-label">近 7 天</span><strong id="kpi-week">0</strong><span class="kpi-sub" id="kpi-week-sub"></span></div>
+          <div class="kpi"><span class="kpi-label">累计</span><strong id="kpi-total">0</strong><span class="kpi-sub" id="kpi-total-sub"></span></div>
+          <div class="kpi">
+            <span class="kpi-label">连续</span>
+            <strong><span id="kpi-streak">0</span><small>天</small></strong>
+            <span class="kpi-sub streak-sub">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c4 0 7-3 7-7 0-4-3-6-4-10-2 2-3 4-3 6-1-1-2-2-2-4-2 2-5 5-5 8 0 4 3 7 7 7z"></path></svg>
+              <span id="kpi-streak-sub"></span>
+            </span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-row"><h2>近 30 天</h2><span class="muted small">提问次数（点击灯泡）</span></div>
+          <div class="bars" id="bars" role="img" aria-label="近 30 天每日提问次数"></div>
+          <div class="axis" id="bars-axis"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-row">
+            <h2>勤快度</h2>
+            <span class="persona" id="persona" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+              <span id="persona-label"></span>
+            </span>
+          </div>
+          <p class="muted" id="persona-detail"></p>
+          <div class="heatmap" id="heatmap" role="img" aria-label="按星期和小时的提问分布"></div>
+          <div class="legend" aria-hidden="true">少<i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>多</div>
+        </section>
+
+        <section class="card">
+          <div class="card-row"><h2>最常问的博主</h2><span class="muted small">近 30 天 · 气泡大小 = 次数</span></div>
+          <div class="bubbles" id="bubbles">
+            <div class="bubble-tip" id="bubble-tip" hidden></div>
+          </div>
+          <div class="chips" id="top-authors"></div>
+        </section>
+
+        <section class="card privacy">
+          <p class="muted small">统计只保存在本机：按天、按小时的次数、会话数和博主用户名，不含帖子链接，保留 90 天。</p>
+          <button class="btn small danger" type="button" id="clear-stats">清空统计</button>
+        </section>
+      </div>
+      </div>
+
+      <div class="view" data-view="settings" hidden>
       <form id="settings" class="stack" autocomplete="off">
         <section class="card">
           <div class="card-head">
@@ -123,6 +189,8 @@
         </summary>
         <pre id="diagnostics"></pre>
       </details>
+
+      </div>
 
       <footer class="foot">不嵌入页面 · 不自动发送 · 不抓取数据</footer>
     </main>

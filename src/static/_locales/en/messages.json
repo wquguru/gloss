@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Gloss – Ask Grok about any post on X"
+  },
+  "shortName": {
+    "message": "Gloss"
+  },
+  "extDescription": {
+    "message": "Adds a button to every post on x.com. One click opens Grok side by side with the question filled in; you press Enter."
+  },
+  "actionTitle": {
+    "message": "Gloss: open Grok"
+  }
+}
