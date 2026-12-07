@@ -147,6 +147,26 @@ describe("controller", () => {
     expect(fakes.windows.update).toHaveBeenCalledWith(expect.any(Number), { focused: true });
   });
 
+  it("reuses a conversation reported from Grok requests while the address bar stays on /i/grok", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    const id = "5935fc4e-b5d9-4379-aacc-e88d9d226541";
+    const conv = `https://x.com/i/grok/c/${id}`;
+    fakes.tabs.byId.get(tabId).url = "https://x.com/i/grok";
+    await controller.handleMessage({ type: "xreader:conversation", url: conv, via: "request" }, { tab: { id: tabId } });
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: conv });
+    expect(fakes.storage.data.trace.at(-1)).toMatchObject({ event: "conversation-recorded", source: "request" });
+    fakes.tabs.update.mockClear();
+    const second = await askLater("https://x.com/bob/status/222", SENDER);
+    expect(second).toMatchObject({ reused: true, targetUrl: conv, fresh: false });
+    expect(fakes.tabs.update).not.toHaveBeenCalledWith(tabId, expect.objectContaining({ url: expect.any(String) }));
+    expect(fakes.tabs.sendMessage).toHaveBeenCalledWith(tabId, { type: "xreader:pending" });
+  });
+
+  it("ignores conversation messages without a url", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    expect(await controller.handleMessage({ type: "xreader:conversation" }, { tab: { id: tabId } })).toBeNull();
+  });
+
   it("ignores conversation reports from other tabs", async () => {
     await askLater(STATUS, SENDER);
     await controller.onConversation(12345, "https://x.com/i/grok/c/zzz");
@@ -361,7 +381,7 @@ describe("controller", () => {
     expect(fakes.storage.data.trace).toHaveLength(TRACE_LIMIT);
     const status = await controller.handleMessage({ type: "xreader:status" }, OPTIONS);
     expect(status.trace).toHaveLength(TRACE_LIMIT);
-    expect(status.grok).toEqual({ tabId, windowId: expect.any(Number) });
+    expect(status.grok).toEqual({ tabId, windowId: expect.any(Number), conversationId: "abc" });
   });
 
   it("reports status and ignores unknown messages", async () => {

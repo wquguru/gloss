@@ -1,5 +1,5 @@
 import { findComposer, fillComposer, isGrokPage, waitFor } from "../lib/composer.js";
-import { conversationIdFrom } from "../lib/session.js";
+import { conversationIdFrom, conversationIdFromRequest, conversationUrlFor } from "../lib/session.js";
 
 function start() {
   function toast(text) {
@@ -37,16 +37,39 @@ function start() {
   });
 
   let lastHref = "";
+  let lastId = null;
   let timer = null;
+  let observer = null;
+
+  function report(id, url, via) {
+    if (!alive() || id === lastId) return;
+    lastId = id;
+    chrome.runtime.sendMessage({ type: "xreader:conversation", url, via }).catch(() => {});
+  }
+
   function watchConversation() {
-    if (!alive()) return clearInterval(timer);
+    if (!alive()) {
+      observer?.disconnect();
+      return clearInterval(timer);
+    }
     if (location.href === lastHref) return;
     lastHref = location.href;
-    if (conversationIdFrom(lastHref)) {
-      chrome.runtime.sendMessage({ type: "xreader:conversation", url: lastHref }).catch(() => {});
+    const id = conversationIdFrom(lastHref);
+    if (id) report(id, lastHref, "address");
+  }
+
+  function watchRequests(entries) {
+    if (conversationIdFrom(location.href)) return;
+    for (const entry of entries) {
+      const id = conversationIdFromRequest(entry.name);
+      if (id) report(id, conversationUrlFor(id), "request");
     }
   }
 
+  if (typeof PerformanceObserver === "function") {
+    observer = new PerformanceObserver((list) => watchRequests(list.getEntries()));
+    observer.observe({ type: "resource", buffered: true });
+  }
   timer = setInterval(watchConversation, 1000);
   watchConversation();
   deliver();

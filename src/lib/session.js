@@ -28,6 +28,26 @@ export function conversationIdFrom(href) {
   return null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const GROK_API_HOSTS = new Set(["grok.com", "x.com", "api.x.com"]);
+
+export function conversationIdFromRequest(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || !GROK_API_HOSTS.has(url.hostname)) return null;
+  const fromPath = url.pathname.match(/\/conversations\/([^/]+)/)?.[1];
+  const id = url.searchParams.get("conversationId") ?? fromPath;
+  return id && UUID.test(id) ? id.toLowerCase() : null;
+}
+
+export function conversationUrlFor(id) {
+  return `${GROK_HOME}/c/${id}`;
+}
+
 export function isGrokHome(href) {
   try {
     const url = new URL(href);

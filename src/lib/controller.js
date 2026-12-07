@@ -1,6 +1,6 @@
 import { buildPrompt, canonicalStatusUrl, parseStatusUrl } from "./tweet.js";
 import { badgeFor, emptyStats, recordAsk, recordSession, summarize } from "./stats.js";
-import { GROK_HOME, conversationIdFrom, isGrokPage, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
+import { GROK_HOME, conversationIdFrom, isGrokHome, isGrokPage, emptySession, isActive, planNavigation, recordConversation, sameDestination } from "./session.js";
 import { normalizeSettings } from "./settings.js";
 import { computeWindowBounds } from "./layout.js";
 
@@ -70,8 +70,16 @@ export function createController({ storage, tabs, windows, action = null, extens
     await tabs.sendMessage(tabId, { type: "xreader:pending" }).catch(() => {});
   }
 
+  async function showing(tab, targetUrl) {
+    if (sameDestination(tab.url, targetUrl)) return true;
+    const targetId = conversationIdFrom(targetUrl);
+    if (!targetId || !isGrokHome(tab.url)) return false;
+    const { grok } = await storage.get("grok");
+    return grok?.tabId === tab.id && grok.conversationId === targetId;
+  }
+
   async function deliver(tab, targetUrl, withPrompt) {
-    if (!sameDestination(tab.url, targetUrl)) {
+    if (!(await showing(tab, targetUrl))) {
       await tabs.update(tab.id, { url: targetUrl, active: true });
       return;
     }
@@ -253,6 +261,7 @@ export function createController({ storage, tabs, windows, action = null, extens
       await trace("conversation-ignored", { source, tabId: senderTabId, grokTabId: grok?.tabId ?? null, url: href });
       return session ?? null;
     }
+    await storage.set({ grok: { ...grok, conversationId: conversationIdFrom(href) } });
     const next = recordConversation(session, href, now());
     if (next !== session) {
       await storage.set({ session: next });
@@ -304,7 +313,7 @@ export function createController({ storage, tabs, windows, action = null, extens
       case "xreader:take":
         return takePending(sender.tab?.id);
       case "xreader:conversation":
-        return onConversation(sender.tab?.id, message.url, "content");
+        return typeof message.url === "string" ? onConversation(sender.tab?.id, message.url, message.via === "request" ? "request" : "content") : null;
       case "xreader:new-session":
         return newSession();
       case "xreader:open":

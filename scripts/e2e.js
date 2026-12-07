@@ -107,6 +107,14 @@ try {
   assert.equal(await splitOf("/i/grok"), feedSplit);
   step("grok tab is split side by side with the feed tab");
 
+  const requestId = "5935fc4e-b5d9-4379-aacc-e88d9d226541";
+  await popup.evaluate((id) => fetch(`/rest/app-chat/share_links?conversationId=${id}&pageSize=100`), requestId);
+  await popup.waitForTimeout(800);
+  const { session: fromRequest } = await storage(() => chrome.storage.local.get("session"));
+  assert.equal(fromRequest.conversationUrl, `https://x.com/i/grok/c/${requestId}`);
+  assert.equal(new URL(popup.url()).pathname, "/i/grok");
+  step("conversation id read from Grok requests while the address bar stays on /i/grok");
+
   await popup.evaluate(() => history.pushState({}, "", "/i/grok/c/conv-1"));
   await popup.waitForTimeout(1500);
   const { session } = await storage(() => chrome.storage.local.get("session"));

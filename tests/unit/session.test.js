@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   GROK_HOME,
   conversationIdFrom,
+  conversationIdFromRequest,
+  conversationUrlFor,
   emptySession,
   isActive,
   isGrokHome,
@@ -28,6 +30,27 @@ describe("conversationIdFrom", () => {
     expect(conversationIdFrom("http://x.com/i/grok/c/abc")).toBeNull();
     expect(conversationIdFrom("http://x.com/i/grok?conversation=1")).toBeNull();
     expect(isGrokHome("http://x.com/i/grok")).toBe(false);
+  });
+});
+
+describe("conversationIdFromRequest", () => {
+  const id = "5935fc4e-b5d9-4379-aacc-e88d9d226541";
+  it("reads the conversation id from Grok API requests, since x.com keeps /i/grok in the address bar", () => {
+    expect(conversationIdFromRequest(`https://grok.com/rest/app-chat/share_links?conversationId=${id}&pageSize=100`)).toBe(id);
+    expect(conversationIdFromRequest(`https://grok.com/rest/app-chat/conversations/${id}/responses`)).toBe(id);
+    expect(conversationIdFromRequest(`https://x.com/i/api/grok/conversations/${id.toUpperCase()}`)).toBe(id);
+  });
+  it("ignores other hosts, non-uuid ids and unrelated requests", () => {
+    expect(conversationIdFromRequest(`https://evil.com/rest/app-chat/share_links?conversationId=${id}`)).toBeNull();
+    expect(conversationIdFromRequest(`http://grok.com/rest/app-chat/share_links?conversationId=${id}`)).toBeNull();
+    expect(conversationIdFromRequest("https://grok.com/rest/app-chat/share_links?conversationId=../../home")).toBeNull();
+    expect(conversationIdFromRequest("https://grok.com/rest/app-chat/conversations/new")).toBeNull();
+    expect(conversationIdFromRequest("https://grok.com/rest/modes")).toBeNull();
+    expect(conversationIdFromRequest("nope")).toBeNull();
+  });
+  it("builds a canonical conversation url", () => {
+    expect(conversationUrlFor(id)).toBe(`https://x.com/i/grok/c/${id}`);
+    expect(conversationIdFrom(conversationUrlFor(id))).toBe(id);
   });
 });
 
