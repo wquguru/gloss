@@ -251,7 +251,11 @@ export function createController({ storage, tabs, windows, action = null, extens
     }).catch(() => null));
   }
 
-  async function onConversation(senderTabId, href, source = "content") {
+  function onConversation(senderTabId, href, source = "content") {
+    return serialized(() => recordFromTab(senderTabId, href, source));
+  }
+
+  async function recordFromTab(senderTabId, href, source) {
     const { session, grok } = await storage.get(["session", "grok"]);
     if (!conversationIdFrom(href)) {
       if (grok?.tabId === senderTabId) await trace("grok-url", { source, tabId: senderTabId, url: href });
@@ -271,22 +275,28 @@ export function createController({ storage, tabs, windows, action = null, extens
     return next ?? null;
   }
 
-  async function newSession() {
-    await storage.set({ session: emptySession(now()) });
-    const tab = await grokTab();
-    if (tab) await tabs.update(tab.id, { url: GROK_HOME });
+  function newSession() {
+    return serialized(async () => {
+      await storage.set({ session: emptySession(now()) });
+      const tab = await grokTab();
+      if (tab) await tabs.update(tab.id, { url: GROK_HOME });
+    });
   }
 
-  async function onTabRemoved(tabId) {
-    const { grok } = await storage.get("grok");
-    if (grok?.tabId !== tabId) return;
-    await storage.set({ grok: null });
-    await trace("grok-tab-closed", { tabId });
+  function onTabRemoved(tabId) {
+    return serialized(async () => {
+      const { grok } = await storage.get("grok");
+      if (grok?.tabId !== tabId) return;
+      await storage.set({ grok: null });
+      await trace("grok-tab-closed", { tabId });
+    });
   }
 
-  async function onWindowRemoved(windowId) {
-    const { grok } = await storage.get("grok");
-    if (grok?.windowId === windowId) await storage.set({ grok: null });
+  function onWindowRemoved(windowId) {
+    return serialized(async () => {
+      const { grok } = await storage.get("grok");
+      if (grok?.windowId === windowId) await storage.set({ grok: null });
+    });
   }
 
   function fromExtensionPage(sender) {

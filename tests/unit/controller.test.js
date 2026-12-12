@@ -348,6 +348,24 @@ describe("controller", () => {
     expect(fakes.storage.data.session.asks).toBe(3);
   });
 
+  it("counts a conversation once when the content script and tabs.onUpdated report it at the same time", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    const conv = "https://x.com/i/grok/c/abc";
+    await Promise.all([controller.onConversation(tabId, conv, "content"), controller.onConversation(tabId, conv, "tabs.onUpdated")]);
+    const status = await controller.handleMessage({ type: "xreader:status" }, OPTIONS);
+    expect(status.stats.totalSessions).toBe(1);
+  });
+
+  it("keeps a conversation recorded while an ask is in flight", async () => {
+    const { tabId } = await askLater(STATUS, SENDER);
+    const conv = "https://x.com/i/grok/c/abc";
+    clock += DUPLICATE_ASK_MS;
+    const asking = controller.ask("https://x.com/bob/status/222", SENDER);
+    await Promise.resolve();
+    await Promise.all([asking, controller.onConversation(tabId, conv)]);
+    expect(fakes.storage.data.session).toMatchObject({ conversationUrl: conv, asks: 2 });
+  });
+
   it("records statistics, avatars and sessions, and drives the toolbar badge", async () => {
     const action = { setBadgeText: vi.fn(async () => {}), setBadgeBackgroundColor: vi.fn(async () => {}), setTitle: vi.fn(async () => {}) };
     controller = createController({ ...fakes, action, extensionOrigin: ORIGIN, now: () => clock });

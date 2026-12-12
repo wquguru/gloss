@@ -1,3 +1,5 @@
+import { isGrokPage } from "./session.js";
+
 const STATUS_PATH = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/;
 const X_HOSTS = /^(www\.|mobile\.)?(x|twitter)\.com$/;
 
@@ -89,8 +91,13 @@ export function findGrokButton(article) {
   return [...article.querySelectorAll('button[aria-label="Explain this post"]')].find((b) => !isNested(b, article)) ?? null;
 }
 
-function iconSvg(doc) {
-  const svg = doc.createElementNS(SVG_NS, "svg");
+export function applyLabel(button, label) {
+  button.title = `${label}（注疏）`;
+  button.setAttribute("aria-label", `${label}（注疏）`);
+}
+
+function drawIcon(svg) {
+  const doc = svg.ownerDocument;
   for (const [name, value] of Object.entries({
     viewBox: "0 0 24 24",
     fill: "none",
@@ -98,45 +105,66 @@ function iconSvg(doc) {
     "stroke-width": "1.75",
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
-    width: "1em",
-    height: "1em",
     "aria-hidden": "true",
   })) {
     svg.setAttribute(name, value);
   }
-  for (const d of ICON_PATHS) {
-    const path = doc.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.appendChild(path);
-  }
+  svg.style.setProperty("fill", "none");
+  svg.replaceChildren(
+    ...ICON_PATHS.map((d) => {
+      const path = doc.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      return path;
+    }),
+  );
   return svg;
 }
 
-export function applyLabel(button, label) {
-  button.title = `${label}（注疏）`;
-  button.setAttribute("aria-label", `${label}（注疏）`);
-  if (button.dataset.xreaderStyle === "text") button.textContent = label;
-}
-
-function createButton(doc, grokButton, label) {
+function besideGrok(doc, grokButton) {
   const button = doc.createElement("button");
   button.type = "button";
-  button.dataset.xreaderButton = "";
-  if (grokButton) {
-    button.className = grokButton.className;
-    const style = grokButton.getAttribute("style");
-    if (style) button.setAttribute("style", style);
-    button.dataset.xreaderStyle = "icon";
-    const slot = doc.createElement("span");
-    slot.className = "x-button-slot";
-    slot.appendChild(iconSvg(doc));
-    button.appendChild(slot);
-  } else {
-    button.className = "xreader-text";
-    button.dataset.xreaderStyle = "text";
-  }
-  applyLabel(button, label);
+  button.className = grokButton.className;
+  const style = grokButton.getAttribute("style");
+  if (style) button.setAttribute("style", style);
+  button.dataset.xreaderStyle = "icon";
+  const slot = doc.createElement("span");
+  slot.className = "x-button-slot";
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("width", "1em");
+  svg.setAttribute("height", "1em");
+  slot.appendChild(drawIcon(svg));
+  button.appendChild(slot);
   return button;
+}
+
+export function findActionTemplate(bar) {
+  const native = [...bar.querySelectorAll("button")].filter((b) => !b.closest("[data-xreader-cell]") && b.querySelector("svg"));
+  return native[native.length - 1] ?? null;
+}
+
+function inActionBar(template, bar) {
+  const button = template.cloneNode(true);
+  for (const { name } of [...button.attributes]) {
+    if (name !== "class" && name !== "style") button.removeAttribute(name);
+  }
+  button.type = "button";
+  button.dataset.xreaderStyle = "action";
+  const svg = button.querySelector("svg");
+  for (const child of [...(button.firstElementChild?.children ?? [])]) {
+    if (!child.contains(svg)) child.remove();
+  }
+  for (const el of button.querySelectorAll("[id], [data-testid], [aria-label]")) {
+    el.removeAttribute("id");
+    el.removeAttribute("data-testid");
+    el.removeAttribute("aria-label");
+  }
+  drawIcon(svg);
+  const parent = template.parentElement;
+  const cell = parent === bar ? template.ownerDocument.createElement("div") : parent.cloneNode(false);
+  for (const name of ["id", "role", "aria-label", "data-testid"]) cell.removeAttribute(name);
+  cell.dataset.xreaderCell = "";
+  cell.appendChild(button);
+  return { button, cell };
 }
 
 function isFirstPost(root, article) {
@@ -144,18 +172,27 @@ function isFirstPost(root, article) {
   return first === article;
 }
 
+function hasOwnButton(article) {
+  return [...article.querySelectorAll("[data-xreader-button]")].some((b) => b.closest("article") === article);
+}
+
 export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
+  if (isGrokPage(pageUrl())) return 0;
   const doc = root.ownerDocument ?? root;
   let added = 0;
-  for (const article of root.querySelectorAll("article:not([data-xreader])")) {
+  for (const article of root.querySelectorAll("article")) {
+    if (hasOwnButton(article)) continue;
     const nested = Boolean(article.parentElement?.closest("article"));
     const page = () => (!nested && isFirstPost(root, article) ? pageUrl() : null);
     const grokButton = findGrokButton(article);
     if (nested && !grokButton) continue;
     const bar = grokButton ? null : findActionBar(article);
-    if ((!grokButton && !bar) || !findStatusUrl(article, page())) continue;
-    article.dataset.xreader = "1";
-    const button = createButton(doc, grokButton, label);
+    const template = bar ? findActionTemplate(bar) : null;
+    if ((!grokButton && !template) || !findStatusUrl(article, page())) continue;
+    const placed = grokButton ? { button: besideGrok(doc, grokButton), cell: null } : inActionBar(template, bar);
+    const { button } = placed;
+    button.dataset.xreaderButton = "";
+    applyLabel(button, label);
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -166,7 +203,7 @@ export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
       const holder = grokButton.parentElement !== article && grokButton.parentElement?.children.length === 1 ? grokButton.parentElement : grokButton;
       holder.after(button);
     } else {
-      bar.appendChild(button);
+      bar.appendChild(placed.cell);
     }
     added += 1;
   }

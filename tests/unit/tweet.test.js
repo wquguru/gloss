@@ -1,12 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findAvatar, findGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
 
+const shareButton = (testid = "share", count = "") => `
+  <div class="css-cell r-18u37iz" id="cell-${testid}"><button aria-label="${testid}" role="button" class="css-act r-1777fci" data-testid="${testid}" type="button">
+    <div dir="ltr" class="css-label r-37j5jr" style="color: rgb(83, 100, 113);">
+      <div class="css-box r-xoduu5"><div class="css-hover r-sdzlij"></div><svg viewBox="0 0 24 24" aria-hidden="true" class="r-4qtqp9 r-yyyyoo"><g><path d="M1 1h2"></path></g></svg></div>
+      ${count ? `<div class="css-count"><span>${count}</span></div>` : ""}
+    </div>
+  </button></div>`;
+const ACTIONS = shareButton("reply", "19") + shareButton("share");
+
 const tweetHtml = (user, id, extra = "") => `
   <article data-testid="tweet">
     <a href="/${user}"><span>${user}</span></a>
     <a href="/${user}/status/${id}"><time datetime="2026-12-06">1h</time></a>
     ${extra}
-    <div role="group"><button>reply</button></div>
+    <div role="group">${ACTIONS}</div>
   </article>`;
 
 describe("parseStatusUrl", () => {
@@ -59,7 +68,8 @@ describe("decorateTweets", () => {
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(0);
     const buttons = document.querySelectorAll("[data-xreader-button]");
     expect(buttons).toHaveLength(2);
-    expect(buttons[0].textContent).toBe("理解");
+    expect(buttons[0].getAttribute("aria-label")).toBe("理解（注疏）");
+    expect(buttons[0].textContent.trim()).toBe("");
     buttons[1].click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/bob/status/222", null);
   });
@@ -68,6 +78,33 @@ describe("decorateTweets", () => {
     document.body.innerHTML = '<article data-testid="tweet"><a href="/a/status/1"><time></time></a></article>';
     expect(decorateTweets(document, { label: "x", onAsk: () => {} })).toBe(0);
     expect(document.querySelector("article").dataset.xreader).toBeUndefined();
+  });
+
+  it("leaves posts alone while the tab is on a Grok page and decorates them once it leaves", () => {
+    document.body.innerHTML = tweetHtml("alice", "111");
+    let href = "https://x.com/i/grok/c/abc";
+    const pageUrl = () => href;
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl })).toBe(0);
+    href = "https://x.com/home";
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl })).toBe(1);
+  });
+
+  it("re-adds the button when X re-renders and drops it", () => {
+    document.body.innerHTML = tweetHtml("alice", "111");
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    document.querySelector("[data-xreader-button]").remove();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(0);
+    expect(document.querySelectorAll("[data-xreader-button]")).toHaveLength(1);
+  });
+
+  it("decorates an outer post even when its nested post already has a button", () => {
+    document.body.innerHTML = `<article><span><button aria-label="Explain this post"></button></span><a href="/a/status/1">x</a>
+      <article><span><button aria-label="Explain this post"></button></span><a href="/b/status/2">y</a></article></article>`;
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(2);
+    document.querySelector("article > [data-xreader-button]").remove();
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(1);
   });
 
   it("reads the url at click time so recycled articles stay correct", () => {
@@ -87,7 +124,7 @@ const redesigned = ({ user, id, analytics = true, quote = "", slider = false }) 
     ${quote}
     ${slider ? '<div role="group" aria-label="Seek slider"><div role="slider"></div></div>' : ""}
     <div role="group" aria-label="19 replies, 13 reposts, 244 likes, 213 bookmarks, 46708 views">
-      <button data-testid="reply">19</button>
+      ${ACTIONS}
       ${analytics ? `<a href="/${user}/status/${id}/analytics">46K</a>` : ""}
     </div>
   </article>`;
@@ -98,7 +135,7 @@ describe("redesigned x.com markup", () => {
     const onAsk = vi.fn();
     expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
     const button = document.querySelector("[data-xreader-button]");
-    expect(button.parentElement.getAttribute("aria-label")).toMatch(/replies/);
+    expect(button.closest('[role="group"]').getAttribute("aria-label")).toMatch(/replies/);
     button.click();
     expect(onAsk).toHaveBeenCalledWith("https://x.com/gm365/status/777", null);
   });
@@ -210,12 +247,12 @@ describe("placement next to the native Grok button", () => {
     expect(findGrokButton(document.querySelector("article"))).not.toBeNull();
   });
 
-  it("ignores grok buttons inside quoted posts and falls back to the action bar", () => {
-    document.body.innerHTML = article(`<div role="link">${GROK_HEADER}</div>`);
+  it("ignores grok buttons inside quoted posts and uses the action bar instead", () => {
+    document.body.innerHTML = article(`<div role="link">${GROK_HEADER}</div>`).replace('<a href="/gm365/status', `${ACTIONS}<a href="/gm365/status`);
     decorateTweets(document, { label: "理解", onAsk: () => {} });
     const ours = document.querySelector("[data-xreader-button]");
     expect(ours.closest('[role="group"]')).not.toBeNull();
-    expect(ours.textContent).toBe("理解");
+    expect(ours.dataset.xreaderStyle).toBe("action");
   });
 
   it("relabels icon buttons via title without wiping the icon", () => {
@@ -225,6 +262,67 @@ describe("placement next to the native Grok button", () => {
     applyLabel(ours, "问Grok");
     expect(ours.title).toBe("问Grok（注疏）");
     expect(ours.querySelector("svg")).not.toBeNull();
+  });
+});
+
+describe("older x.com design without a Grok button", () => {
+  const legacy = (bar = ACTIONS) => `
+    <article data-testid="tweet">
+      <a href="/wquguru/status/2131212201902178409"><time>1h</time></a>
+      <div role="group" aria-label="9 replies, 64 reposts, 272 likes">${bar}</div>
+    </article>`;
+
+  it("adds an icon button cloned from the last native action, never a text button", () => {
+    document.body.innerHTML = legacy();
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(1);
+    const bar = document.querySelector('[role="group"]');
+    const cell = bar.lastElementChild;
+    const ours = cell.firstElementChild;
+    const share = bar.querySelector('[data-testid="share"]');
+    expect(cell.hasAttribute("data-xreader-cell")).toBe(true);
+    expect(cell.className).toBe(share.parentElement.className);
+    expect(cell.id).toBe("");
+    expect(ours.hasAttribute("data-xreader-button")).toBe(true);
+    expect(ours.className).toBe(share.className);
+    expect(ours.firstElementChild.getAttribute("style")).toBe("color: rgb(83, 100, 113);");
+    expect(ours.querySelector(".css-hover")).not.toBeNull();
+    expect(ours.querySelector(".css-count")).toBeNull();
+    expect(ours.querySelector("[data-testid]")).toBeNull();
+    expect(ours.getAttribute("data-testid")).toBeNull();
+    expect(ours.getAttribute("aria-label")).toBe("理解（注疏）");
+    expect(ours.textContent.trim()).toBe("");
+    const svg = ours.querySelector("svg");
+    expect(svg.getAttribute("class")).toBe("r-4qtqp9 r-yyyyoo");
+    expect(svg.style.fill).toBe("none");
+    expect(svg.querySelectorAll("path")).toHaveLength(7);
+    expect(share.querySelector("svg path").getAttribute("d")).toBe("M1 1h2");
+    ours.click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/wquguru/status/2131212201902178409", null);
+    expect(decorateTweets(document, { label: "理解", onAsk })).toBe(0);
+  });
+
+  it("skips posts whose action bar has no icon button to match", () => {
+    document.body.innerHTML = legacy("<button>reply</button>");
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(0);
+    expect(document.querySelector("[data-xreader-button]")).toBeNull();
+  });
+
+  it("re-adds the cell when X re-renders the action bar", () => {
+    document.body.innerHTML = legacy();
+    decorateTweets(document, { label: "理解", onAsk: () => {} });
+    document.querySelector("[data-xreader-cell]").remove();
+    expect(decorateTweets(document, { label: "理解", onAsk: () => {} })).toBe(1);
+    expect(document.querySelectorAll("[data-xreader-cell]")).toHaveLength(1);
+  });
+
+  it("does not wrap the button in a copy of the bar when actions sit directly in it", () => {
+    document.body.innerHTML = legacy('<button data-testid="like"><div><div><svg><path d="M0 0"></path></svg></div></div></button>');
+    decorateTweets(document, { label: "理解", onAsk: () => {} });
+    const cell = document.querySelector("[data-xreader-cell]");
+    expect(cell.parentElement.getAttribute("role")).toBe("group");
+    expect(cell.getAttribute("role")).toBeNull();
+    expect(cell.getAttribute("aria-label")).toBeNull();
   });
 });
 
@@ -255,7 +353,7 @@ describe("findAvatar", () => {
     expect(findAvatar(document.querySelector("article"), "nope")).toBeNull();
   });
   it("hands the avatar to onAsk", () => {
-    document.body.innerHTML = `<article><img alt="@gm365" src="${AV}"><div role="group" aria-label="1 reply"><a href="/gm365/status/5/analytics">v</a></div></article>`;
+    document.body.innerHTML = `<article><img alt="@gm365" src="${AV}"><div role="group" aria-label="1 reply">${ACTIONS}<a href="/gm365/status/5/analytics">v</a></div></article>`;
     const onAsk = vi.fn();
     decorateTweets(document, { label: "理解", onAsk });
     document.querySelector("[data-xreader-button]").click();

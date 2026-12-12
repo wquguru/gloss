@@ -38,9 +38,6 @@
       "matches": [
         "https://x.com/*"
       ],
-      "exclude_matches": [
-        "https://x.com/i/grok*"
-      ],
       "js": [
         "x.js"
       ],

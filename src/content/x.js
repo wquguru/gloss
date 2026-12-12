@@ -4,7 +4,7 @@ import { normalizeSettings } from "../lib/settings.js";
 function start() {
   let label = null;
 
-  for (const stale of document.querySelectorAll("[data-xreader-button], .xreader-ask")) stale.remove();
+  for (const stale of document.querySelectorAll("[data-xreader-cell], [data-xreader-button], .xreader-ask")) stale.remove();
   for (const article of document.querySelectorAll("[data-xreader]")) delete article.dataset.xreader;
 
   function alive() {

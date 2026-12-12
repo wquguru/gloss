@@ -12,6 +12,11 @@ if (manifest.version !== pkg.version) {
   process.exit(1);
 }
 
+if ("key" in manifest || "version_name" in manifest) {
+  console.error("dist/ is a dev build (manifest has key or version_name); run npm run build first");
+  process.exit(1);
+}
+
 const zip = `${root}${pkg.name}-${pkg.version}.zip`;
 await rm(zip, { force: true });
 execFileSync("zip", ["-r", "-X", "-q", zip, ".", "-x", "*.DS_Store"], { cwd: dist, stdio: "inherit" });

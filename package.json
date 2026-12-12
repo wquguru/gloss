@@ -12,7 +12,8 @@
     "check": "npm run lint && npm test",
     "prepare": "git config core.hooksPath .githooks",
     "icons": "node scripts/icons.js",
-    "pack": "npm run build && node scripts/pack.js"
+    "pack": "npm run build && node scripts/pack.js",
+    "install-local": "node scripts/install-local.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

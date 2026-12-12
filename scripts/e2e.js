@@ -72,7 +72,14 @@ try {
     return { same: box(grokButton) === box(ours), grok: box(grokButton), ours: box(ours) };
   });
   assert.equal(looks.same, true, `icon button should match the Grok button even with stale CSS: ${JSON.stringify(looks)}`);
-  step("icon button sits right after the native Grok button, matches its box even with stale CSS; legacy post falls back to the action bar");
+  const legacy = await feed.evaluate(() => {
+    const ours = document.querySelector('article[data-testid="tweet"] [data-xreader-button]');
+    const share = document.querySelector('article[data-testid="tweet"] [aria-label="Share post"]');
+    const rect = (el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height].join("x");
+    return { text: ours.textContent.trim(), sameClass: ours.className === share.className, sameBox: rect(ours) === rect(share), last: ours.parentElement === ours.closest('[role="group"]').lastElementChild };
+  });
+  assert.deepEqual(legacy, { text: "", sameClass: true, sameBox: true, last: true });
+  step("icon button sits right after the native Grok button, matches its box even with stale CSS; older design gets an icon cloned from its own action buttons");
 
   const detail = await context.newPage();
   await detail.goto("https://x.com/carol/status/333");
@@ -86,6 +93,19 @@ try {
   assert.equal(await detail.locator("#quoted-card [data-xreader-button]").count(), 0);
   await detail.close();
   step("focal post on a status page gets a button from the page url, link-less replies do not; nested posts with their own Grok button get one, quoted cards do not");
+
+  const spa = await context.newPage();
+  await spa.goto("https://x.com/i/grok");
+  await spa.waitForTimeout(300);
+  assert.equal(await spa.locator("[data-xreader-button]").count(), 0);
+  await spa.evaluate((html) => {
+    history.pushState(null, "", "/home");
+    document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").body.innerHTML;
+  }, timeline);
+  await spa.waitForSelector("[data-xreader-button]");
+  assert.equal(await spa.locator("[data-xreader-button]").count(), 2);
+  await spa.close();
+  step("a tab opened on Grok gets buttons after navigating in-page to the feed");
 
   const tabsOf = () =>
     storage(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, url: t.url, split: t.splitViewId, windowId: t.windowId }))));
@@ -182,13 +202,13 @@ try {
   step("expired session rotates to a new grok conversation with a notice");
 
   await storage(() => chrome.storage.local.set({ settings: { template: "解释：{url}", buttonLabel: "问Grok" } }));
-  await feed.waitForFunction(() => document.querySelectorAll("[data-xreader-button]")[1]?.textContent === "问Grok");
+  await feed.waitForFunction(() => document.querySelectorAll("[data-xreader-button]")[1]?.title === "问Grok（注疏）");
   assert.equal(await feed.locator("[data-xreader-button]").first().getAttribute("title"), "问Grok（注疏）");
   step("settings change relabels existing buttons live");
 
   await feed.reload();
   await feed.waitForSelector("[data-xreader-button]");
-  assert.equal(await feed.locator("[data-xreader-button]").nth(1).textContent(), "问Grok");
+  assert.equal(await feed.locator("[data-xreader-button]").nth(1).getAttribute("title"), "问Grok（注疏）");
   step("custom label applied after reload");
 
   await feed.locator("[data-xreader-button]").nth(1).click();

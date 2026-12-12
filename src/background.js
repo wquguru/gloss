@@ -48,8 +48,8 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   controller.trace("installed", { reason: details.reason, version: chrome.runtime.getManifest().version, xTabs: tabs.length });
   controller.refreshBadge();
   for (const tab of tabs) {
-    const file = new URL(tab.url).pathname.startsWith("/i/grok") ? "grok.js" : "x.js";
-    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [file] }).catch(() => {});
+    const files = new URL(tab.url).pathname.startsWith("/i/grok") ? ["x.js", "grok.js"] : ["x.js"];
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files }).catch(() => {});
     chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ["xreader.css"] }).catch(() => {});
   }
 });
