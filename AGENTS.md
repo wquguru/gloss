@@ -67,7 +67,7 @@ npm run lint         # eslint (incl. local/no-comments) + scripts/check-comments
 npm test             # vitest unit tests (jsdom)
 npm run e2e          # build + real Chromium end-to-end test
 npm run build        # outputs dist/
-npm run install-local # lint + test + dev build (manifest key pins the extension id) copied to $GLOSS_LOCAL_DIR or ~/Downloads/gloss-local
+npm run install-local # lint + test + dev build (manifest key pins the extension id) copied to $GLOSS_LOCAL_DIR or ~/Library/Application Support/gloss-local
 npm run pack         # build + gloss-<version>.zip for the Chrome Web Store (manifest and package versions must match)
 ```
 

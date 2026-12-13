@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const target = process.env.GLOSS_LOCAL_DIR ?? join(homedir(), "Downloads", "gloss-local");
+const target = process.env.GLOSS_LOCAL_DIR ?? join(homedir(), "Library", "Application Support", "gloss-local");
 const run = (args) => execFileSync("npm", args, { cwd: root, stdio: "inherit" });
 
 const existing = await readdir(target).catch(() => null);
