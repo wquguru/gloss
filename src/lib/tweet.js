@@ -91,6 +91,14 @@ export function findGrokButton(article) {
   return [...article.querySelectorAll('button[aria-label="Explain this post"]')].find((b) => !isNested(b, article)) ?? null;
 }
 
+const LEGACY_GROK_PATH = "M12.745 20.54";
+
+export function findLegacyGrokButton(article) {
+  const marked = [...article.querySelectorAll('button[aria-label="Grok actions"]')];
+  const drawn = [...article.querySelectorAll(`svg path[d^="${LEGACY_GROK_PATH}"]`)].map((path) => path.closest("button"));
+  return [...marked, ...drawn].find((b) => b && !b.closest("[data-xreader-button]") && !isNested(b, article)) ?? null;
+}
+
 export function applyLabel(button, label) {
   button.title = `${label}（注疏）`;
   button.setAttribute("aria-label", `${label}（注疏）`);
@@ -142,7 +150,7 @@ export function findActionTemplate(bar) {
   return native[native.length - 1] ?? null;
 }
 
-function inActionBar(template, bar) {
+function cloneAction(template) {
   const button = template.cloneNode(true);
   for (const { name } of [...button.attributes]) {
     if (name !== "class" && name !== "style") button.removeAttribute(name);
@@ -159,12 +167,28 @@ function inActionBar(template, bar) {
     el.removeAttribute("aria-label");
   }
   drawIcon(svg);
+  return button;
+}
+
+function wrapLikeCell(button, template, container) {
   const parent = template.parentElement;
-  const cell = parent === bar ? template.ownerDocument.createElement("div") : parent.cloneNode(false);
+  const cell = parent === container ? template.ownerDocument.createElement("div") : parent.cloneNode(false);
   for (const name of ["id", "role", "aria-label", "data-testid"]) cell.removeAttribute(name);
   cell.dataset.xreaderCell = "";
   cell.appendChild(button);
-  return { button, cell };
+  return cell;
+}
+
+function inActionBar(template, bar) {
+  const button = cloneAction(template);
+  return { button, cell: wrapLikeCell(button, template, bar) };
+}
+
+function besideLegacyGrok(legacyGrok, article) {
+  const button = cloneAction(legacyGrok);
+  const holder = legacyGrok.parentElement;
+  if (!holder || holder === article || holder.children.length !== 1) return { button, cell: null, anchor: legacyGrok };
+  return { button, cell: wrapLikeCell(button, legacyGrok, article), anchor: holder };
 }
 
 function isFirstPost(root, article) {
@@ -176,6 +200,20 @@ function hasOwnButton(article) {
   return [...article.querySelectorAll("[data-xreader-button]")].some((b) => b.closest("article") === article);
 }
 
+function place({ doc, article, grokButton, legacyGrok, template, bar }) {
+  if (grokButton) {
+    const button = besideGrok(doc, grokButton);
+    const holder = grokButton.parentElement !== article && grokButton.parentElement?.children.length === 1 ? grokButton.parentElement : grokButton;
+    return { button, insert: () => holder.after(button) };
+  }
+  if (legacyGrok) {
+    const { button, cell, anchor } = besideLegacyGrok(legacyGrok, article);
+    return { button, insert: () => anchor.after(cell ?? button) };
+  }
+  const { button, cell } = inActionBar(template, bar);
+  return { button, insert: () => bar.appendChild(cell) };
+}
+
 export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
   if (isGrokPage(pageUrl())) return 0;
   const doc = root.ownerDocument ?? root;
@@ -185,11 +223,12 @@ export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
     const nested = Boolean(article.parentElement?.closest("article"));
     const page = () => (!nested && isFirstPost(root, article) ? pageUrl() : null);
     const grokButton = findGrokButton(article);
-    if (nested && !grokButton) continue;
-    const bar = grokButton ? null : findActionBar(article);
+    const legacyGrok = grokButton ? null : findLegacyGrokButton(article);
+    if (nested && !grokButton && !legacyGrok) continue;
+    const bar = grokButton || legacyGrok ? null : findActionBar(article);
     const template = bar ? findActionTemplate(bar) : null;
-    if ((!grokButton && !template) || !findStatusUrl(article, page())) continue;
-    const placed = grokButton ? { button: besideGrok(doc, grokButton), cell: null } : inActionBar(template, bar);
+    if ((!grokButton && !legacyGrok && !template) || !findStatusUrl(article, page())) continue;
+    const placed = place({ doc, article, grokButton, legacyGrok, template, bar });
     const { button } = placed;
     button.dataset.xreaderButton = "";
     applyLabel(button, label);
@@ -199,12 +238,7 @@ export function decorateTweets(root, { label, onAsk, pageUrl = () => null }) {
       const url = findStatusUrl(article, page());
       if (url) onAsk(url, findAvatar(article, url));
     });
-    if (grokButton) {
-      const holder = grokButton.parentElement !== article && grokButton.parentElement?.children.length === 1 ? grokButton.parentElement : grokButton;
-      holder.after(button);
-    } else {
-      bar.appendChild(placed.cell);
-    }
+    placed.insert();
     added += 1;
   }
   return added;

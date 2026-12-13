@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findAvatar, findGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
+import { applyLabel, buildPrompt, canonicalStatusUrl, decorateTweets, findActionBar, findAvatar, findGrokButton, findLegacyGrokButton, findStatusUrl, parseStatusUrl } from "../../src/lib/tweet.js";
 
 const shareButton = (testid = "share", count = "") => `
   <div class="css-cell r-18u37iz" id="cell-${testid}"><button aria-label="${testid}" role="button" class="css-act r-1777fci" data-testid="${testid}" type="button">
@@ -323,6 +323,72 @@ describe("older x.com design without a Grok button", () => {
     expect(cell.parentElement.getAttribute("role")).toBe("group");
     expect(cell.getAttribute("role")).toBeNull();
     expect(cell.getAttribute("aria-label")).toBeNull();
+  });
+});
+
+describe("older x.com design with a Grok actions button in the header", () => {
+  const GROK_PATH = "M12.745 20.54l10.97-8.19c.539-.4 1.307-.244 1.564.38z";
+  const legacyGrok = (label = "Grok actions") => `
+    <div class="css-g5y9jx r-18u37iz r-1h0z5md"><button aria-label="${label}" role="button" class="css-g5y9jx r-1777fci r-bt1l66" type="button">
+      <div dir="ltr" class="css-146c3p1 r-16dba41" style="color: rgb(231, 233, 234);">
+        <div class="css-g5y9jx r-xoduu5"><div class="css-hover r-sdzlij"></div><div class="css-g5y9jx r-xoduu5 r-bnwqim"><svg viewBox="0 0 33 32" aria-hidden="true" class="r-4qtqp9 r-yyyyoo"><g><path d="${GROK_PATH}"></path></g></svg></div></div>
+      </div>
+    </button></div>`;
+  const header = (grok) => `
+    <div class="css-g5y9jx r-1awozwy r-18u37iz r-1cmwbt1 r-1wtj0ep">
+      <div style="min-width: 0px;"><button aria-label="Follow @dummerspast39" data-testid="1823248660601212928-follow" type="button"><span>Follow</span></button></div>
+      ${grok}
+      <div class="css-g5y9jx r-1awozwy r-6koalj r-18u37iz"><button aria-label="More" data-testid="caret" type="button"><svg viewBox="0 0 24 24"><path d="M3 12z"></path></svg></button></div>
+    </div>`;
+  const focal = (grok = legacyGrok()) => `
+    <article data-testid="tweet">
+      <a href="/dummerspast39" role="link">Binkg</a>
+      ${header(grok)}
+      <div role="group" aria-label="3 replies, 10 likes">${ACTIONS}</div>
+    </article>`;
+  const pageUrl = () => "https://x.com/dummerspast39/status/2131212201902178409";
+
+  it("places a clone of the Grok actions button right after it, not in the action bar", () => {
+    document.body.innerHTML = focal();
+    const onAsk = vi.fn();
+    expect(decorateTweets(document, { label: "理解", onAsk, pageUrl })).toBe(1);
+    const native = document.querySelector('[aria-label="Grok actions"]');
+    const ours = document.querySelector("[data-xreader-button]");
+    const cell = ours.parentElement;
+    expect(native.parentElement.nextElementSibling).toBe(cell);
+    expect(cell.hasAttribute("data-xreader-cell")).toBe(true);
+    expect(cell.className).toBe(native.parentElement.className);
+    expect(cell.nextElementSibling.querySelector('[data-testid="caret"]')).not.toBeNull();
+    expect(ours.className).toBe(native.className);
+    expect(ours.firstElementChild.getAttribute("style")).toBe("color: rgb(231, 233, 234);");
+    expect(ours.querySelector(".css-hover")).not.toBeNull();
+    expect(ours.getAttribute("aria-label")).toBe("理解（注疏）");
+    expect(ours.querySelector("svg").getAttribute("viewBox")).toBe("0 0 24 24");
+    expect(ours.querySelectorAll("svg path")).toHaveLength(7);
+    expect(native.querySelector("svg path").getAttribute("d")).toBe(GROK_PATH);
+    expect(document.querySelector('[role="group"] [data-xreader-button]')).toBeNull();
+    ours.click();
+    expect(onAsk).toHaveBeenCalledWith("https://x.com/dummerspast39/status/2131212201902178409", null);
+    expect(decorateTweets(document, { label: "理解", onAsk, pageUrl })).toBe(0);
+  });
+
+  it("recognizes the Grok actions button by its logo in any ui language", () => {
+    document.body.innerHTML = focal(legacyGrok("Grok 操作"));
+    expect(findLegacyGrokButton(document.querySelector("article"))).toBe(document.querySelector('[aria-label="Grok 操作"]'));
+  });
+
+  it("never mistakes its own clone for the native Grok button", () => {
+    document.body.innerHTML = focal();
+    decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl });
+    document.querySelector('[aria-label="Grok actions"]').parentElement.remove();
+    expect(findLegacyGrokButton(document.querySelector("article"))).toBeNull();
+  });
+
+  it("ignores a Grok actions button inside a quoted post", () => {
+    document.body.innerHTML = focal(`<div role="link">${legacyGrok()}</div>`);
+    expect(findLegacyGrokButton(document.querySelector("article"))).toBeNull();
+    decorateTweets(document, { label: "理解", onAsk: () => {}, pageUrl });
+    expect(document.querySelector("[data-xreader-button]").closest('[role="group"]')).not.toBeNull();
   });
 });
 

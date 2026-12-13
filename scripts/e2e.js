@@ -86,6 +86,8 @@ try {
   await detail.waitForSelector("#reply-with-link [data-xreader-button]");
   await detail.waitForTimeout(300);
   assert.equal(await detail.locator("#focal [data-xreader-button]").count(), 1);
+  assert.equal(await detail.locator('#focal .grok-holder + [data-xreader-cell] > [data-xreader-button]').count(), 1);
+  assert.equal(await detail.locator('#focal [role="group"] [data-xreader-button]').count(), 0);
   assert.equal(await detail.locator("#reply-without-link [data-xreader-button]").count(), 0);
   await detail.waitForSelector("#thread-inner [data-xreader-button]");
   assert.equal(await detail.locator("#thread-outer [data-xreader-button]").count(), 2);
